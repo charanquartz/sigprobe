@@ -1,0 +1,51 @@
+name: Bug Report
+description: Report a bug in SigProbe GUI, CLI, or hardware backends
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear, concise description of the bug.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `sigprobe-cli --mode sim-fleet ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - GUI (GTK4 / Libadwaita)
+        - CLI (sigprobe-cli)
+        - JTAG / OpenOCD Backend
+        - Total Phase Cheetah SPI
+        - Renesas / SCIF / Flasher
+        - Simulator / Bench Lab
+        - Packaging (.deb / .tar.gz / udev)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Kernel & Hardware Probe
+      placeholder: "e.g., Ubuntu 26.04, GTK 4.22, OpenOCD 0.12, SEGGER J-Link / sim-fleet"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Output
+      render: shell

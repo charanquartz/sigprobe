@@ -1,6 +1,7 @@
 # SigProbe
 
 [![CI & Release Artifacts](https://github.com/charanquartz/sigprobe/actions/workflows/ci-release.yml/badge.svg)](https://github.com/charanquartz/sigprobe/actions/workflows/ci-release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
 Native Linux hardware diagnostics workbench (**Rust + GTK4 + Libadwaita**) and CLI for monitoring connection state, signal integrity, pin headers, and protocol health across unlimited simultaneous **JTAG/SWD probes**, **Total Phase Cheetah SPI adapters**, and **Renesas boards**.
 
@@ -68,3 +69,10 @@ cargo run -p sigprobe-cli -- --mode sim-fleet report --format csv -o fleet.csv
 - `Ctrl+E` / `Ctrl+Shift+E` / `Ctrl+Alt+E` — Export Markdown / JSON / CSV report
 - `Ctrl+1`..`Ctrl+7` — Switch views (Fleet Overview, JTAG, Cheetah, Renesas, Renesas Flasher, Bench Lab, Logs & Setup)
 - `Ctrl+Q` — Quit
+
+## Contributing, Security & License
+
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Security:** Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
+- **Changelog:** See [CHANGELOG.md](CHANGELOG.md).
+- **License:** [MIT](LICENSE) © 2026 Charan Velusamy.
