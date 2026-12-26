@@ -1008,6 +1008,8 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
                 println!("Wrote {}", path.display());
+            } else if content.ends_with('\n') {
+                print!("{content}");
             } else {
                 println!("{content}");
             }
