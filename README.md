@@ -1,7 +1,6 @@
 # SigProbe
 
 [![CI & Release Artifacts](https://github.com/charanquartz/sigprobe/actions/workflows/ci-release.yml/badge.svg)](https://github.com/charanquartz/sigprobe/actions/workflows/ci-release.yml)
-[![Build Status](https://builder/v1/view/All%20Pipelines/job/charanquartz/job/tools/job/sigprobe/job/main/badge/icon?style=plastic)](https://builder/v1/view/All%20Pipelines/job/charanquartz/job/tools/job/sigprobe/job/main/)
 
 Native Linux hardware diagnostics workbench (**Rust + GTK4 + Libadwaita**) and CLI for monitoring connection state, signal integrity, pin headers, and protocol health across unlimited simultaneous **JTAG/SWD probes**, **Total Phase Cheetah SPI adapters**, and **Renesas boards**.
 
