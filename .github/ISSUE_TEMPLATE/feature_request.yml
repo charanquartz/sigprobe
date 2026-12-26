@@ -1,0 +1,26 @@
+name: Feature Request
+description: Suggest a new hardware probe, diagnostic check, or workbench feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What hardware workflow or diagnostic problem does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the CLI command, GUI view, or backend capability you'd like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Target Hardware / Protocol Details (optional)
+      placeholder: "e.g., USB VID:PID, datasheet link, OpenOCD target config, or Renesas family"

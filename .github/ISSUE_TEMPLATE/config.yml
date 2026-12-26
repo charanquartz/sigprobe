@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/charanquartz/sigprobe/discussions
+    about: Ask questions, share hardware bench setups, or discuss ideas with the community.
+  - name: Security Vulnerability Report
+    url: https://github.com/charanquartz/sigprobe/security/advisories/new
+    about: Report a security vulnerability privately to the maintainers.
