@@ -1,0 +1,16 @@
+[package]
+name = "sigprobe-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Fast headless CLI for JTAG, Total Phase Cheetah SPI, and Renesas board diagnostics on Linux"
+
+[[bin]]
+name = "sigprobe-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+sigprobe-core.workspace = true

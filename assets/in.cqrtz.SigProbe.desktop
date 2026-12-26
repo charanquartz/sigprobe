@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SigProbe
+GenericName=Hardware Signal & Board Debugger
+Comment=Modern Linux hardware diagnostics for JTAG, Total Phase Cheetah SPI, and Renesas boards
+Exec=sigprobe
+Icon=in.cqrtz.SigProbe
+Terminal=false
+Categories=Development;Electronics;HardwareSettings;System;
+Keywords=jtag;cheetah;renesas;spi;uart;openocd;debugger;signal;hardware;
+StartupNotify=true
+StartupWMClass=in.cqrtz.SigProbe

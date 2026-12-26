@@ -1,0 +1,18 @@
+[package]
+name = "sigprobe-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Modern native Linux GTK4 + Libadwaita desktop application for JTAG, Cheetah SPI, and Renesas board debugging"
+
+[[bin]]
+name = "sigprobe"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+gtk4.workspace = true
+libadwaita.workspace = true
+sigprobe-core.workspace = true
