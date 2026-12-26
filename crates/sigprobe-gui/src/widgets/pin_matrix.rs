@@ -3,29 +3,66 @@ use sigprobe_core::model::{PinLogicLevel, PinReading};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Physical 2-column IDC dual-row pin-header visualizer (odd pins on left, even pins on right).
-/// Diffs fingerprint before touching GTK children so updates never flicker or lose layout stability.
+/// Physical 2-column IDC dual-row pin-header visualizer wrapped inside a subtle connector shroud.
+/// Odd pins on the left rail, even pins on the right rail, Pin 1 marked cleanly in emerald.
 #[derive(Clone)]
 pub struct PinMatrix {
+    frame: gtk4::Box,
     grid: gtk4::Grid,
     last_fingerprint: Rc<RefCell<String>>,
 }
 
 impl PinMatrix {
     pub fn new() -> Self {
+        let frame = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(8)
+            .build();
+        frame.add_css_class("idc-shroud");
+
+        let legend = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(12)
+            .build();
+        let left_hdr = gtk4::Label::builder()
+            .label("ODD PINS (1 · 3 · 5 …)")
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        left_hdr.add_css_class("caption");
+        left_hdr.add_css_class("dim-label");
+        left_hdr.add_css_class("monospace");
+
+        let right_hdr = gtk4::Label::builder()
+            .label("EVEN PINS (2 · 4 · 6 …)")
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        right_hdr.add_css_class("caption");
+        right_hdr.add_css_class("dim-label");
+        right_hdr.add_css_class("monospace");
+
+        legend.append(&left_hdr);
+        legend.append(&right_hdr);
+
         let grid = gtk4::Grid::builder()
             .column_homogeneous(true)
-            .row_spacing(6)
-            .column_spacing(8)
+            .row_spacing(5)
+            .column_spacing(10)
             .build();
+
+        frame.append(&legend);
+        frame.append(&grid);
+
         Self {
+            frame,
             grid,
             last_fingerprint: Rc::new(RefCell::new(String::new())),
         }
     }
 
-    pub fn widget(&self) -> &gtk4::Grid {
-        &self.grid
+    pub fn widget(&self) -> &gtk4::Box {
+        &self.frame
     }
 
     pub fn update(&self, pins: &[PinReading]) {
@@ -50,16 +87,15 @@ impl PinMatrix {
         }
 
         for (idx, pin) in pins.iter().enumerate() {
-            // Physical IDC dual-row mapping: Pin 1 (row 0, col 0), Pin 2 (row 0, col 1), etc.
             let col = ((pin.pin_number.saturating_sub(1)) % 2) as i32;
             let row = (idx / 2) as i32;
 
             let cell = gtk4::Box::builder()
                 .orientation(gtk4::Orientation::Horizontal)
-                .spacing(8)
+                .spacing(10)
                 .build();
             cell.add_css_class("pin-row");
-            if !pin.healthy {
+            if !pin.healthy && pin.level != PinLogicLevel::Unavailable {
                 cell.add_css_class("pin-row-fault");
             }
 
@@ -67,6 +103,7 @@ impl PinMatrix {
                 .label(format!("{:>2}", pin.pin_number))
                 .width_chars(2)
                 .xalign(0.5)
+                .valign(gtk4::Align::Center)
                 .build();
             num.add_css_class("pin-index");
             if pin.pin_number == 1 {
@@ -107,7 +144,7 @@ impl PinMatrix {
             top.append(&volt_lbl);
 
             let sub = gtk4::Label::builder()
-                .label(format!("{} — {}", pin.role, pin.note))
+                .label(format!("{} · {}", pin.role, pin.note))
                 .xalign(0.0)
                 .ellipsize(gtk4::pango::EllipsizeMode::End)
                 .build();

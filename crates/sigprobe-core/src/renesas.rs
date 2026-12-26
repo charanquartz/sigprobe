@@ -1,12 +1,15 @@
+use crate::cheetah::evaluate_loopback;
 use crate::jtag::trim_history;
 use crate::model::{
-    CheckSeverity, ConnectionState, DiagnosticCheck, PinLogicLevel, PinReading, ProbeConfig,
-    SignalMetrics, TargetKind, TargetSnapshot, UartTelemetry, UsbDeviceInfo,
+    CheckSeverity, ConnectionState, DiagnosticCheck, LoopbackResult, PinLogicLevel, PinReading,
+    ProbeConfig, SignalMetrics, TargetKind, TargetSnapshot, UartTelemetry, UsbDeviceInfo,
 };
 use crate::sysfs::{check_path_rw, scan_all_serial_nodes};
 use chrono::Utc;
+use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 #[repr(C)]
 #[derive(Debug, Default)]
@@ -23,6 +26,15 @@ struct SerialIcounterStruct {
     brk: libc::c_int,
     buf_overrun: libc::c_int,
     reserved: [libc::c_int; 9],
+}
+
+#[derive(Debug, Clone)]
+pub struct AutoBaudCandidate {
+    pub baud: u32,
+    pub score_pct: u8,
+    pub printable_bytes: usize,
+    pub total_bytes: usize,
+    pub preview: String,
 }
 
 pub fn probe_linux_uart(port: &str) -> UartTelemetry {
@@ -82,14 +94,9 @@ pub fn probe_linux_uart(port: &str) -> UartTelemetry {
         let mut buf = [0u8; 256];
         let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len());
         if n > 0 {
-            let raw = String::from_utf8_lossy(&buf[..n as usize]);
-            let clean: String = raw
-                .chars()
-                .filter(|c| c.is_ascii_graphic() || *c == ' ')
-                .take(120)
-                .collect();
-            if !clean.trim().is_empty() {
-                telemetry.banner_preview = Some(clean.trim().to_string());
+            let clean = sanitize_ascii_preview(&buf[..n as usize], 120);
+            if !clean.is_empty() {
+                telemetry.banner_preview = Some(clean);
             }
         }
 
@@ -99,7 +106,7 @@ pub fn probe_linux_uart(port: &str) -> UartTelemetry {
     telemetry
 }
 
-fn speed_t_to_baud(speed: libc::speed_t) -> u32 {
+pub fn speed_t_to_baud(speed: libc::speed_t) -> u32 {
     match speed {
         libc::B9600 => 9_600,
         libc::B19200 => 19_200,
@@ -113,59 +120,503 @@ fn speed_t_to_baud(speed: libc::speed_t) -> u32 {
     }
 }
 
-fn infer_renesas_family(dev: &UsbDeviceInfo) -> String {
-    if dev.vid == 0x045b {
-        match dev.pid {
-            0x0232 => "Renesas E2 Lite (RA / RX / RL78 / RH850)".into(),
-            0x0233 => "Renesas E2 Emulator (RH850 / R-Car / RX)".into(),
-            0x0205 => "Renesas E1 Emulator".into(),
-            0x0212 => "Renesas E20 Trace Emulator".into(),
-            _ => "Renesas USB Boot / Target".into(),
-        }
-    } else if dev.vid == 0x10c4 {
-        "Renesas SCIF Console (CP210x Bridge)".into()
-    } else {
-        "Renesas Board UART Bridge".into()
+pub fn baud_to_speed_t(baud: u32) -> Option<libc::speed_t> {
+    match baud {
+        9_600 => Some(libc::B9600),
+        19_200 => Some(libc::B19200),
+        38_400 => Some(libc::B38400),
+        57_600 => Some(libc::B57600),
+        115_200 => Some(libc::B115200),
+        230_400 => Some(libc::B230400),
+        460_800 => Some(libc::B460800),
+        921_600 => Some(libc::B921600),
+        _ => None,
     }
 }
 
-pub fn run_renesas_diagnostics(
+pub fn sanitize_ascii_preview(bytes: &[u8], max_chars: usize) -> String {
+    bytes
+        .iter()
+        .map(|&b| {
+            if b.is_ascii_graphic() || b == b' ' {
+                b as char
+            } else {
+                '.'
+            }
+        })
+        .take(max_chars)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Scores how likely a received UART sample is valid framed ASCII text (0..=100).
+pub fn score_uart_sample(bytes: &[u8]) -> (u8, usize) {
+    if bytes.is_empty() {
+        return (0, 0);
+    }
+    let printable = bytes
+        .iter()
+        .filter(|&&b| (0x20..=0x7e).contains(&b) || b == b'\r' || b == b'\n' || b == b'\t')
+        .count();
+    let pct = ((printable * 100) / bytes.len()).min(100) as u8;
+    (pct, printable)
+}
+
+unsafe fn configure_raw_uart(fd: libc::c_int, baud: u32) -> Result<(), String> {
+    let speed = baud_to_speed_t(baud).ok_or_else(|| format!("Unsupported baud rate: {baud}"))?;
+    unsafe {
+        let mut tio: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(fd, &mut tio) != 0 {
+            return Err("tcgetattr failed on UART port".into());
+        }
+        libc::cfmakeraw(&mut tio);
+        libc::cfsetispeed(&mut tio, speed);
+        libc::cfsetospeed(&mut tio, speed);
+        tio.c_cflag |= libc::CLOCAL | libc::CREAD;
+        tio.c_cflag &= !(libc::PARENB | libc::CSTOPB | libc::CSIZE);
+        tio.c_cflag |= libc::CS8;
+        if libc::tcsetattr(fd, libc::TCSANOW, &tio) != 0 {
+            return Err(format!("tcsetattr({baud} 8N1) failed on UART port"));
+        }
+    }
+    Ok(())
+}
+
+/// Sets RTS and DTR modem control lines on a Linux serial port (or returns a simulated status).
+pub fn set_uart_modem_lines(
+    port: Option<&str>,
+    rts: bool,
+    dtr: bool,
+    simulated: bool,
+) -> Result<String, String> {
+    if simulated {
+        return Ok(format!(
+            "Modem lines updated [sim]: RTS={} DTR={}",
+            if rts { "HIGH (asserted)" } else { "LOW" },
+            if dtr { "HIGH (asserted)" } else { "LOW" }
+        ));
+    }
+    let port = port.ok_or_else(|| "No active serial port attached.".to_string())?;
+    let c_port = CString::new(port).map_err(|_| "Invalid port path".to_string())?;
+    // SAFETY: Standard Linux TIOCMGET / TIOCMSET ioctls on an opened serial fd.
+    unsafe {
+        let fd = libc::open(
+            c_port.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK,
+        );
+        if fd < 0 {
+            return Err(format!(
+                "Cannot open {port} (check dialout/udev permissions)."
+            ));
+        }
+        let mut status: libc::c_int = 0;
+        if libc::ioctl(fd, libc::TIOCMGET, &mut status) != 0 {
+            libc::close(fd);
+            return Err(format!("{port} driver does not support TIOCMGET."));
+        }
+        if rts {
+            status |= libc::TIOCM_RTS;
+        } else {
+            status &= !libc::TIOCM_RTS;
+        }
+        if dtr {
+            status |= libc::TIOCM_DTR;
+        } else {
+            status &= !libc::TIOCM_DTR;
+        }
+        let rc = libc::ioctl(fd, libc::TIOCMSET, &status);
+        libc::close(fd);
+        if rc != 0 {
+            return Err(format!("TIOCMSET failed on {port}."));
+        }
+    }
+    Ok(format!(
+        "{port}: RTS={} DTR={}",
+        if rts { "1" } else { "0" },
+        if dtr { "1" } else { "0" }
+    ))
+}
+
+/// Sends a standard RS-232/SCIF BREAK pulse (`tcsendbreak`) to trigger bootloader or SysRq.
+pub fn send_uart_break(port: Option<&str>, simulated: bool) -> Result<String, String> {
+    if simulated {
+        return Ok(
+            "Sent 250 ms SCIF BREAK pulse [sim] — bootloader / SysRq attention signaled.".into(),
+        );
+    }
+    let port = port.ok_or_else(|| "No active serial port attached.".to_string())?;
+    let c_port = CString::new(port).map_err(|_| "Invalid port path".to_string())?;
+    // SAFETY: Standard POSIX tcsendbreak on opened serial fd.
+    unsafe {
+        let fd = libc::open(
+            c_port.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK,
+        );
+        if fd < 0 {
+            return Err(format!("Cannot open {port} to send BREAK."));
+        }
+        let rc = libc::tcsendbreak(fd, 0);
+        libc::close(fd);
+        if rc != 0 {
+            return Err(format!("tcsendbreak failed on {port}."));
+        }
+    }
+    Ok(format!("Sent SCIF BREAK pulse on {port}."))
+}
+
+/// Scans standard Renesas SCIF baud rates to find the cleanest framed rate.
+pub fn scan_uart_autobaud(
+    port: Option<&str>,
+    simulated: bool,
+) -> Result<(u32, Vec<AutoBaudCandidate>), String> {
+    const RATES: &[u32] = &[
+        9_600, 19_200, 38_400, 57_600, 115_200, 230_400, 460_800, 921_600,
+    ];
+    if simulated {
+        let candidates = vec![
+            AutoBaudCandidate {
+                baud: 115_200,
+                score_pct: 100,
+                printable_bytes: 48,
+                total_bytes: 48,
+                preview: "NOTICE: BL2: R-Car Gen4 IPL (SCIF0 115200 8N1) =>".into(),
+            },
+            AutoBaudCandidate {
+                baud: 230_400,
+                score_pct: 34,
+                printable_bytes: 11,
+                total_bytes: 32,
+                preview: ".x..#R..?.8..".into(),
+            },
+            AutoBaudCandidate {
+                baud: 57_600,
+                score_pct: 22,
+                printable_bytes: 6,
+                total_bytes: 27,
+                preview: "....?...%..".into(),
+            },
+        ];
+        return Ok((115_200, candidates));
+    }
+
+    let port =
+        port.ok_or_else(|| "No active serial port attached for auto-baud scan.".to_string())?;
+    let c_port = CString::new(port).map_err(|_| "Invalid port path".to_string())?;
+
+    let mut results = Vec::new();
+    // SAFETY: Non-blocking POSIX serial configuration and short read windows.
+    unsafe {
+        let fd = libc::open(
+            c_port.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK,
+        );
+        if fd < 0 {
+            return Err(format!("Cannot open {port} for auto-baud scan."));
+        }
+
+        for &baud in RATES {
+            if configure_raw_uart(fd, baud).is_err() {
+                continue;
+            }
+            let _ = libc::tcflush(fd, libc::TCIOFLUSH);
+            let probe = b"\r\n";
+            let _ = libc::write(fd, probe.as_ptr().cast(), probe.len());
+            thread::sleep(Duration::from_millis(65));
+
+            let mut buf = [0u8; 256];
+            let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len());
+            if n > 0 {
+                let slice = &buf[..n as usize];
+                let (score_pct, printable_bytes) = score_uart_sample(slice);
+                results.push(AutoBaudCandidate {
+                    baud,
+                    score_pct,
+                    printable_bytes,
+                    total_bytes: slice.len(),
+                    preview: sanitize_ascii_preview(slice, 64),
+                });
+            }
+        }
+        libc::close(fd);
+    }
+
+    results.sort_by(|a, b| {
+        b.score_pct
+            .cmp(&a.score_pct)
+            .then_with(|| b.total_bytes.cmp(&a.total_bytes))
+    });
+    if let Some(best) = results.first() {
+        Ok((best.baud, results))
+    } else {
+        Err(format!(
+            "No RX bytes received on {port} across 9600–921600 baud (ensure board console is powered/active)."
+        ))
+    }
+}
+
+/// Runs a 64-byte TX↔RX UART loopback test to verify cable/bridge integrity.
+pub fn run_uart_loopback_test(
+    port: Option<&str>,
+    baud: u32,
+    simulated: bool,
+    simulate_fault: bool,
+) -> Result<LoopbackResult, String> {
+    let pattern: Vec<u8> = (0u8..64).map(|i| b'A' + (i % 26)).collect();
+    if simulated {
+        let mut rx = pattern.clone();
+        if simulate_fault {
+            for b in rx.iter_mut().step_by(7) {
+                *b ^= 0x15;
+            }
+        }
+        return Ok(evaluate_loopback(&pattern, &rx, 6.4));
+    }
+
+    let port =
+        port.ok_or_else(|| "No active serial port attached for UART loopback.".to_string())?;
+    let c_port = CString::new(port).map_err(|_| "Invalid port path".to_string())?;
+    let start = Instant::now();
+
+    // SAFETY: Standard Linux termios raw write + read loopback.
+    let rx = unsafe {
+        let fd = libc::open(
+            c_port.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK,
+        );
+        if fd < 0 {
+            return Err(format!("Cannot open {port} for loopback test."));
+        }
+        if let Err(e) = configure_raw_uart(fd, baud) {
+            libc::close(fd);
+            return Err(e);
+        }
+        let _ = libc::tcflush(fd, libc::TCIOFLUSH);
+        let _ = libc::write(fd, pattern.as_ptr().cast(), pattern.len());
+        let _ = libc::tcdrain(fd);
+
+        let mut rx_buf = Vec::new();
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut chunk = [0u8; 128];
+        while rx_buf.len() < pattern.len() && Instant::now() < deadline {
+            let n = libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len());
+            if n > 0 {
+                rx_buf.extend_from_slice(&chunk[..n as usize]);
+            } else {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        libc::close(fd);
+        rx_buf
+    };
+
+    Ok(evaluate_loopback(
+        &pattern,
+        &rx,
+        start.elapsed().as_secs_f64() * 1000.0,
+    ))
+}
+
+/// Sends a line over the SCIF serial console and reads back any immediate response.
+pub fn uart_send_receive(
+    port: Option<&str>,
+    baud: u32,
+    command: &str,
+    simulated: bool,
+) -> Result<String, String> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Err("Enter a SCIF console command (e.g. `version`, `bdinfo`, `help`).".into());
+    }
+    if simulated {
+        let lower = trimmed.to_ascii_lowercase();
+        let out = match lower.as_str() {
+            "version" => "U-Boot 2026.04-renesas-rcar (SCIF0 115200 8N1)\narm-none-eabi-gcc 15.2.0",
+            "bdinfo" => {
+                "arch_number = 0x00000000\nboot_params = 0x48000000\nDRAM bank   = 0x0000000048000000 (4 GiB)\nbaudrate    = 115200 bps\nVDD_IO      = 3.30 V (nominal)"
+            }
+            "help" => "Available sim SCIF commands: version, bdinfo, env, gpio, reset",
+            "env" => "bootcmd=run distro_bootcmd\nconsole=ttySC0,115200n8\nboard=spider-s4",
+            "gpio" => "GP0_00..07: HIGH | nRESET: HIGH | MD0_BOOT: QSPI_FLASH",
+            "reset" => {
+                "resetting ...\nNOTICE: BL2: R-Car Gen4 IPL v2.10\nNOTICE: Booting Trusted Firmware -> U-Boot OK"
+            }
+            _ => {
+                return Ok(format!(
+                    "=> {trimmed}\n[sim SCIF0 @ {baud}] OK (0 framing errors)"
+                ));
+            }
+        };
+        return Ok(format!("=> {trimmed}\n{out}"));
+    }
+
+    let port = port.ok_or_else(|| "No active serial port attached.".to_string())?;
+    let c_port = CString::new(port).map_err(|_| "Invalid port path".to_string())?;
+    let payload = format!("{trimmed}\r\n");
+
+    // SAFETY: Standard non-blocking serial write + timed read.
+    let rx = unsafe {
+        let fd = libc::open(
+            c_port.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK,
+        );
+        if fd < 0 {
+            return Err(format!("Cannot open {port}."));
+        }
+        if let Err(e) = configure_raw_uart(fd, baud) {
+            libc::close(fd);
+            return Err(e);
+        }
+        let _ = libc::write(fd, payload.as_ptr().cast(), payload.len());
+        let _ = libc::tcdrain(fd);
+
+        let mut rx_buf = Vec::new();
+        let deadline = Instant::now() + Duration::from_millis(260);
+        let mut chunk = [0u8; 512];
+        while Instant::now() < deadline {
+            let n = libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len());
+            if n > 0 {
+                rx_buf.extend_from_slice(&chunk[..n as usize]);
+                if rx_buf.len() >= 2048 {
+                    break;
+                }
+            } else {
+                thread::sleep(Duration::from_millis(15));
+            }
+        }
+        libc::close(fd);
+        rx_buf
+    };
+
+    if rx.is_empty() {
+        Ok(format!(
+            "=> {trimmed}\n(no reply within 260 ms on {port} @ {baud} baud)"
+        ))
+    } else {
+        Ok(format!(
+            "=> {trimmed}\n{}",
+            String::from_utf8_lossy(&rx).trim()
+        ))
+    }
+}
+
+fn infer_renesas_family(dev: &UsbDeviceInfo, config: &ProbeConfig) -> String {
+    let base = if dev.vid == 0x045b {
+        match dev.pid {
+            0x0232 => "Renesas E2 Lite (RA / RX / RL78 / RH850)",
+            0x0233 => "Renesas E2 Emulator (RH850 / R-Car / RX)",
+            0x0205 => "Renesas E1 Emulator",
+            0x0212 => "Renesas E20 Trace Emulator",
+            _ => "Renesas USB Boot / Target",
+        }
+    } else if dev.vid == 0x10c4 {
+        "Renesas SCIF Console (CP210x Bridge)"
+    } else {
+        "Renesas Board UART Bridge"
+    };
+    format!(
+        "{base} · Preset: {} ({})",
+        config.renesas_family.label(),
+        config.renesas_family.debug_protocol()
+    )
+}
+
+/// Runs diagnostics across ALL attached Renesas boards, emulators, and SCIF UART consoles.
+#[allow(clippy::too_many_arguments)]
+pub fn run_all_renesas_diagnostics(
     usb_devices: &[UsbDeviceInfo],
     config: &ProbeConfig,
     user_in_dialout: bool,
-    disconnect_flaps: u32,
-    uptime_secs: u64,
-    prev_signal_history: &[u8],
-    prev_voltage_history: &[u32],
-) -> TargetSnapshot {
-    let start = Instant::now();
-
-    let board_usb = usb_devices
+    flaps_map: &HashMap<String, u32>,
+    uptime_map: &HashMap<String, u64>,
+    hist_sig_map: &HashMap<String, Vec<u8>>,
+    hist_mv_map: &HashMap<String, Vec<u32>>,
+) -> Vec<TargetSnapshot> {
+    let mut matched_usb: Vec<UsbDeviceInfo> = usb_devices
         .iter()
-        .find(|d| d.vid == 0x045b)
-        .or_else(|| {
-            usb_devices
-                .iter()
-                .find(|d| d.matched_target == Some(TargetKind::Renesas))
-        })
-        .cloned();
+        .filter(|d| d.matched_target == Some(TargetKind::Renesas))
+        .cloned()
+        .collect();
+    // Prioritize official Renesas 045b:* emulators first
+    matched_usb.sort_by_key(|d| (if d.vid == 0x045b { 0 } else { 1 }, d.bus_num, d.dev_num));
 
-    let mut serial_nodes = board_usb
-        .as_ref()
-        .map(|d| d.tty_nodes.clone())
-        .unwrap_or_default();
-    if serial_nodes.is_empty() {
-        serial_nodes = scan_all_serial_nodes();
+    let mut claimed_ttys: HashSet<String> = HashSet::new();
+    for dev in &matched_usb {
+        for tty in &dev.tty_nodes {
+            claimed_ttys.insert(tty.clone());
+        }
     }
 
-    let mut checks = Vec::new();
-    let mut metrics = SignalMetrics {
-        disconnect_flaps,
-        uptime_secs,
-        ..Default::default()
-    };
+    let orphan_ttys: Vec<String> = scan_all_serial_nodes()
+        .into_iter()
+        .filter(|t| !claimed_ttys.contains(t))
+        .collect();
 
-    checks.push(DiagnosticCheck {
+    if matched_usb.is_empty() && orphan_ttys.is_empty() {
+        let dev_id = "renesas:none".to_string();
+        let prev_sig = hist_sig_map.get(&dev_id).map(Vec::as_slice).unwrap_or(&[]);
+        let prev_mv = hist_mv_map.get(&dev_id).map(Vec::as_slice).unwrap_or(&[]);
+        return vec![disconnected_renesas_snapshot(
+            dev_id,
+            config,
+            user_in_dialout,
+            *flaps_map.get("renesas:none").unwrap_or(&0),
+            prev_sig,
+            prev_mv,
+        )];
+    }
+
+    let mut snapshots = Vec::new();
+    let mut slot = 0usize;
+
+    for dev in matched_usb {
+        let dev_id = dev.stable_id("renesas");
+        let port = dev.tty_nodes.first().cloned();
+        let flaps = *flaps_map.get(&dev_id).unwrap_or(&0);
+        let uptime = *uptime_map.get(&dev_id).unwrap_or(&0);
+        let prev_sig = hist_sig_map.get(&dev_id).map(Vec::as_slice).unwrap_or(&[]);
+        let prev_mv = hist_mv_map.get(&dev_id).map(Vec::as_slice).unwrap_or(&[]);
+        snapshots.push(probe_single_renesas(
+            dev_id,
+            slot,
+            Some(dev),
+            port,
+            config,
+            user_in_dialout,
+            flaps,
+            uptime,
+            prev_sig,
+            prev_mv,
+        ));
+        slot += 1;
+    }
+
+    for tty in orphan_ttys {
+        let dev_id = format!("renesas:tty:{tty}");
+        let flaps = *flaps_map.get(&dev_id).unwrap_or(&0);
+        let uptime = *uptime_map.get(&dev_id).unwrap_or(&0);
+        let prev_sig = hist_sig_map.get(&dev_id).map(Vec::as_slice).unwrap_or(&[]);
+        let prev_mv = hist_mv_map.get(&dev_id).map(Vec::as_slice).unwrap_or(&[]);
+        snapshots.push(probe_single_renesas(
+            dev_id,
+            slot,
+            None,
+            Some(tty),
+            config,
+            user_in_dialout,
+            flaps,
+            uptime,
+            prev_sig,
+            prev_mv,
+        ));
+        slot += 1;
+    }
+
+    snapshots
+}
+
+fn dialout_check(user_in_dialout: bool, config: &ProbeConfig) -> DiagnosticCheck {
+    DiagnosticCheck {
         id: "renesas.dialout".into(),
         target: TargetKind::Renesas,
         category: "Permissions".into(),
@@ -181,21 +632,32 @@ pub fn run_renesas_diagnostics(
             "Not in dialout".into()
         },
         expected: "dialout group or uaccess rule".into(),
-        detail: if user_in_dialout {
-            "Can access /dev/ttyUSB* and /dev/ttyACM*.".into()
-        } else {
-            "Opening SCIF UART ports may return EACCES without dialout or udev rules.".into()
-        },
+        detail: format!(
+            "Target preset: {} (expected VDD_IO {:.2} V, {}).",
+            config.renesas_family.label(),
+            f64::from(config.renesas_family.expected_vdd_mv()) / 1000.0,
+            config.renesas_family.debug_protocol()
+        ),
         remediation: if user_in_dialout {
             None
         } else {
             Some("Run `sudo usermod -aG dialout $USER` or apply assets/99-sigprobe.rules.".into())
         },
         duration_ms: 0,
-    });
+    }
+}
 
-    if board_usb.is_none() && serial_nodes.is_empty() {
-        checks.push(DiagnosticCheck {
+fn disconnected_renesas_snapshot(
+    device_id: String,
+    config: &ProbeConfig,
+    user_in_dialout: bool,
+    disconnect_flaps: u32,
+    prev_signal_history: &[u8],
+    prev_voltage_history: &[u32],
+) -> TargetSnapshot {
+    let checks = vec![
+        dialout_check(user_in_dialout, config),
+        DiagnosticCheck {
             id: "renesas.presence".into(),
             target: TargetKind::Renesas,
             category: "Connection".into(),
@@ -204,46 +666,86 @@ pub fn run_renesas_diagnostics(
             measured: "Disconnected".into(),
             expected: "Renesas (045b:*) or /dev/ttyUSB*".into(),
             detail: "No Renesas USB debug interface or serial console detected.".into(),
-            remediation: Some("Connect Renesas debug USB / SCIF UART cable and power the board.".into()),
-            duration_ms: start.elapsed().as_millis() as u64,
-        });
+            remediation: Some(
+                "Connect Renesas debug USB / SCIF UART cable and power the board.".into(),
+            ),
+            duration_ms: 0,
+        },
+    ];
 
-        let mut history_signal = prev_signal_history.to_vec();
-        history_signal.push(0);
-        trim_history(&mut history_signal, 60);
-        let mut history_voltage = prev_voltage_history.to_vec();
-        history_voltage.push(0);
-        trim_history(&mut history_voltage, 60);
+    let mut history_signal = prev_signal_history.to_vec();
+    history_signal.push(0);
+    trim_history(&mut history_signal, 60);
+    let mut history_voltage = prev_voltage_history.to_vec();
+    history_voltage.push(0);
+    trim_history(&mut history_voltage, 60);
 
-        return TargetSnapshot {
-            kind: TargetKind::Renesas,
-            title: "Renesas Board".into(),
-            subtitle: "E1/E2/E2 Lite emulator, SCIF UART console, and link stability".into(),
-            state: ConnectionState::Disconnected,
-            adapter_name: "None attached".into(),
-            usb_device: None,
-            metrics,
-            pins: default_renesas_pins(None, None, false),
-            checks,
-            jtag_taps: Vec::new(),
-            uart: None,
-            cheetah_driver_loaded: None,
-            cheetah_flash_jedec: None,
-            renesas_family_hint: None,
-            history_signal,
-            history_voltage_mv: history_voltage,
-            last_updated: Utc::now(),
-        };
+    TargetSnapshot {
+        device_id,
+        slot_index: 0,
+        alias: None,
+        kind: TargetKind::Renesas,
+        title: "Renesas Board".into(),
+        subtitle: "E1/E2/E2 Lite emulator, SCIF UART console, and link stability".into(),
+        state: ConnectionState::Disconnected,
+        adapter_name: "None attached".into(),
+        usb_device: None,
+        metrics: SignalMetrics {
+            disconnect_flaps,
+            ..Default::default()
+        },
+        // Pass uart_healthy=true when disconnected so inactive pins stay neutral instead of glowing red
+        pins: default_renesas_pins(None, None, true),
+        checks,
+        jtag_taps: Vec::new(),
+        uart: None,
+        cheetah_driver_loaded: None,
+        cheetah_flash: None,
+        cheetah_flash_jedec: None,
+        loopback: None,
+        renesas_family_hint: Some(format!(
+            "{} · {}",
+            config.renesas_family.label(),
+            config.renesas_family.debug_protocol()
+        )),
+        history_signal,
+        history_voltage_mv: history_voltage,
+        last_updated: Utc::now(),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_single_renesas(
+    device_id: String,
+    slot_index: usize,
+    board_usb: Option<UsbDeviceInfo>,
+    serial_port: Option<String>,
+    config: &ProbeConfig,
+    user_in_dialout: bool,
+    disconnect_flaps: u32,
+    uptime_secs: u64,
+    prev_signal_history: &[u8],
+    prev_voltage_history: &[u32],
+) -> TargetSnapshot {
+    let mut checks = vec![dialout_check(user_in_dialout, config)];
+    let mut metrics = SignalMetrics {
+        disconnect_flaps,
+        uptime_secs,
+        ..Default::default()
+    };
 
     let mut score: i32 = 100;
     let mut perm_denied = false;
-    let mut family_hint = None;
+    let mut family_hint = Some(format!(
+        "{} · {}",
+        config.renesas_family.label(),
+        config.renesas_family.debug_protocol()
+    ));
 
     if let Some(dev) = &board_usb {
         metrics.usb_speed_mbps = dev.speed_mbps;
         metrics.usb_power_ma = dev.max_power_ma;
-        family_hint = Some(infer_renesas_family(dev));
+        family_hint = Some(infer_renesas_family(dev, config));
 
         checks.push(DiagnosticCheck {
             id: "renesas.presence".into(),
@@ -275,7 +777,7 @@ pub fn run_renesas_diagnostics(
         }
     }
 
-    let uart = serial_nodes.first().map(|port| probe_linux_uart(port));
+    let uart = serial_port.map(|port| probe_linux_uart(&port));
     if let Some(u) = &uart {
         if !u.accessible {
             perm_denied = true;
@@ -306,7 +808,7 @@ pub fn run_renesas_diagnostics(
                     detail: "Active termios baud rate differs from expected Renesas console speed."
                         .into(),
                     remediation: Some(format!(
-                        "Set terminal baud to {} 8N1 or update expected baud in SigProbe.",
+                        "Run Auto-Baud Scan or set terminal to {} 8N1.",
                         config.renesas_baud
                     )),
                     duration_ms: 0,
@@ -356,7 +858,10 @@ pub fn run_renesas_diagnostics(
                     remediation: if uart_clean {
                         None
                     } else {
-                        Some("Verify baud rate, GND continuity, and 1.8V vs 3.3V UART level shift.".into())
+                        Some(
+                            "Verify baud rate, GND continuity, and 1.8V vs 3.3V UART level shift."
+                                .into(),
+                        )
                     },
                     duration_ms: 1,
                 });
@@ -401,8 +906,6 @@ pub fn run_renesas_diagnostics(
 
     let final_score = score.clamp(0, 100) as u8;
     metrics.signal_strength_pct = final_score;
-    // Do not fabricate an unmeasured board rail voltage in live USB-only mode
-    metrics.vtarget_mv = None;
 
     let state = if perm_denied {
         ConnectionState::PermissionDenied
@@ -431,7 +934,11 @@ pub fn run_renesas_diagnostics(
         .map(|u| u.accessible && (u.framing_errors + u.parity_errors + u.overrun_errors == 0))
         .unwrap_or(true);
 
+    let alias = config.device_aliases.get(&device_id).cloned();
     TargetSnapshot {
+        device_id,
+        slot_index,
+        alias,
         kind: TargetKind::Renesas,
         title: "Renesas Board".into(),
         subtitle: "E1/E2/E2 Lite emulator, SCIF UART console, and link stability".into(),
@@ -444,7 +951,9 @@ pub fn run_renesas_diagnostics(
         jtag_taps: Vec::new(),
         uart,
         cheetah_driver_loaded: None,
+        cheetah_flash: None,
         cheetah_flash_jedec: None,
+        loopback: None,
         renesas_family_hint: family_hint,
         history_signal,
         history_voltage_mv: history_voltage,
@@ -502,7 +1011,8 @@ pub fn default_renesas_pins(
             } else {
                 PinLogicLevel::Floating
             },
-            healthy: uart_healthy,
+            // Only flag a pin fault when a UART is actually active and reporting errors
+            healthy: !active || uart_healthy,
             note: if !active {
                 "No TTY".into()
             } else if uart_healthy {
@@ -615,4 +1125,61 @@ pub fn default_renesas_pins(
             note: "Reference 0 V".into(),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disconnected_renesas_pins_never_flag_false_faults() {
+        let pins = default_renesas_pins(None, None, false);
+        assert_eq!(pins.len(), 10);
+        assert!(pins.iter().all(|p| p.healthy));
+    }
+
+    #[test]
+    fn baud_conversion_round_trips_standard_rates() {
+        for &rate in &[
+            9_600u32, 19_200, 38_400, 57_600, 115_200, 230_400, 460_800, 921_600,
+        ] {
+            let speed = baud_to_speed_t(rate).expect("supported baud");
+            assert_eq!(speed_t_to_baud(speed), rate);
+        }
+        assert!(baud_to_speed_t(12_345).is_none());
+    }
+
+    #[test]
+    fn uart_sample_scorer_distinguishes_clean_ascii_from_framing_garbage() {
+        let (clean_pct, clean_cnt) = score_uart_sample(b"R-Car IPL SCIF0 OK\r\n");
+        assert_eq!(clean_pct, 100);
+        assert_eq!(clean_cnt, 20);
+
+        let (bad_pct, _) = score_uart_sample(&[0xfe, 0x80, 0x00, 0xff, 0x91, b'A']);
+        assert!(bad_pct < 25);
+    }
+
+    #[test]
+    fn simulated_uart_tools_succeed() {
+        let (baud, list) = scan_uart_autobaud(None, true).expect("sim autobaud");
+        assert_eq!(baud, 115_200);
+        assert!(!list.is_empty());
+
+        let lb = run_uart_loopback_test(None, 115_200, true, false).expect("sim loopback");
+        assert!(lb.passed);
+        assert_eq!(lb.bit_errors, 0);
+
+        let lb_bad = run_uart_loopback_test(None, 115_200, true, true).expect("sim loopback fault");
+        assert!(!lb_bad.passed);
+        assert!(lb_bad.bit_errors > 0);
+
+        let out = uart_send_receive(None, 115_200, "bdinfo", true).expect("sim console");
+        assert!(out.contains("DRAM bank"));
+
+        let modem = set_uart_modem_lines(None, true, false, true).expect("sim modem");
+        assert!(modem.contains("RTS=HIGH"));
+
+        let brk = send_uart_break(None, true).expect("sim break");
+        assert!(brk.contains("BREAK"));
+    }
 }

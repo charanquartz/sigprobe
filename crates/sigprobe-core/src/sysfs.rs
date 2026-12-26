@@ -1,4 +1,4 @@
-use crate::model::{TargetKind, UsbDeviceInfo};
+use crate::model::{CustomUsbRule, TargetKind, UsbDeviceInfo};
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs;
@@ -165,12 +165,20 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
     },
 ];
 
-pub fn classify_usb(
+pub fn classify_usb_with_rules(
     vid: u16,
     pid: u16,
     manufacturer: &str,
     product: &str,
+    custom_rules: &[CustomUsbRule],
 ) -> (Option<TargetKind>, String) {
+    // User-configured custom VID:PID rules take highest precedence
+    for rule in custom_rules {
+        if rule.vid == vid && (rule.pid.is_none() || rule.pid == Some(pid)) {
+            return (Some(rule.target), rule.label.clone());
+        }
+    }
+
     let lower_mfg = manufacturer.to_ascii_lowercase();
     let lower_prod = product.to_ascii_lowercase();
 
@@ -209,6 +217,15 @@ pub fn classify_usb(
     }
 
     (None, non_empty(product, "USB Device").to_string())
+}
+
+pub fn classify_usb(
+    vid: u16,
+    pid: u16,
+    manufacturer: &str,
+    product: &str,
+) -> (Option<TargetKind>, String) {
+    classify_usb_with_rules(vid, pid, manufacturer, product, &[])
 }
 
 fn non_empty<'a>(s: &'a str, fallback: &'a str) -> &'a str {
@@ -307,7 +324,7 @@ pub fn scan_all_serial_nodes() -> Vec<String> {
     nodes
 }
 
-pub fn scan_usb_devices() -> Vec<UsbDeviceInfo> {
+pub fn scan_usb_devices(custom_rules: &[CustomUsbRule]) -> Vec<UsbDeviceInfo> {
     let usb_root = Path::new("/sys/bus/usb/devices");
     let Ok(entries) = fs::read_dir(usb_root) else {
         return Vec::new();
@@ -347,8 +364,7 @@ pub fn scan_usb_devices() -> Vec<UsbDeviceInfo> {
         let product = read_trimmed(&path.join("product")).unwrap_or_default();
         let serial = read_trimmed(&path.join("serial")).unwrap_or_default();
         let speed_mbps = read_trimmed(&path.join("speed")).and_then(|s| parse_speed_mbps(&s));
-        let max_power_ma =
-            read_trimmed(&path.join("bMaxPower")).and_then(|s| parse_power_ma(&s));
+        let max_power_ma = read_trimmed(&path.join("bMaxPower")).and_then(|s| parse_power_ma(&s));
 
         let iface0_driver = path.join(format!("{sysfs_name}:1.0/driver"));
         let driver = fs::read_link(&iface0_driver)
@@ -356,7 +372,8 @@ pub fn scan_usb_devices() -> Vec<UsbDeviceInfo> {
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()));
 
         let is_root_hub = vid == 0x1d6b;
-        let (matched_target, probe_label) = classify_usb(vid, pid, &manufacturer, &product);
+        let (matched_target, probe_label) =
+            classify_usb_with_rules(vid, pid, &manufacturer, &product, custom_rules);
         let tty_nodes = tty_map.get(&sysfs_name).cloned().unwrap_or_default();
 
         devices.push(UsbDeviceInfo {
@@ -437,7 +454,8 @@ mod tests {
 
     #[test]
     fn classifies_total_phase_cheetah() {
-        let (target, label) = classify_usb(0x1679, 0x2001, "Total Phase", "Cheetah SPI Host Adapter");
+        let (target, label) =
+            classify_usb(0x1679, 0x2001, "Total Phase", "Cheetah SPI Host Adapter");
         assert_eq!(target, Some(TargetKind::Cheetah));
         assert!(label.contains("Cheetah"));
     }
@@ -451,8 +469,39 @@ mod tests {
 
     #[test]
     fn classifies_jtag_probes() {
-        assert_eq!(classify_usb(0x1366, 0x0101, "SEGGER", "J-Link").0, Some(TargetKind::Jtag));
-        assert_eq!(classify_usb(0x0d28, 0x0204, "ARM", "DAPLink CMSIS-DAP").0, Some(TargetKind::Jtag));
-        assert_eq!(classify_usb(0x0403, 0x6010, "FTDI", "Dual RS232-HS").0, Some(TargetKind::Jtag));
+        assert_eq!(
+            classify_usb(0x1366, 0x0101, "SEGGER", "J-Link").0,
+            Some(TargetKind::Jtag)
+        );
+        assert_eq!(
+            classify_usb(0x0d28, 0x0204, "ARM", "DAPLink CMSIS-DAP").0,
+            Some(TargetKind::Jtag)
+        );
+        assert_eq!(
+            classify_usb(0x0403, 0x6010, "FTDI", "Dual RS232-HS").0,
+            Some(TargetKind::Jtag)
+        );
+    }
+
+    #[test]
+    fn custom_usb_rule_overrides_builtin_signature() {
+        let rules = vec![CustomUsbRule {
+            vid: 0x0403,
+            pid: Some(0x6010),
+            target: TargetKind::Renesas,
+            label: "Custom Renesas Dual FTDI".into(),
+        }];
+        let (target, label) = classify_usb_with_rules(0x0403, 0x6010, "FTDI", "Dual", &rules);
+        assert_eq!(target, Some(TargetKind::Renesas));
+        assert_eq!(label, "Custom Renesas Dual FTDI");
+    }
+
+    #[test]
+    fn power_and_speed_parsers_handle_sysfs_formats() {
+        assert_eq!(parse_power_ma("500mA"), Some(500));
+        assert_eq!(parse_power_ma(" 100 mA "), Some(100));
+        assert_eq!(parse_speed_mbps("480"), Some(480));
+        assert_eq!(parse_speed_mbps("5000"), Some(5000));
+        assert_eq!(parse_speed_mbps("1.5"), Some(2));
     }
 }

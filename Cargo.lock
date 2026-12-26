@@ -805,6 +805,7 @@ name = "sigprobe-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "serde_json",
  "sigprobe-core",
 ]
 
@@ -826,6 +827,7 @@ dependencies = [
  "chrono",
  "gtk4",
  "libadwaita",
+ "serde_json",
  "sigprobe-core",
 ]
 

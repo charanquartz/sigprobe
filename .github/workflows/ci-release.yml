@@ -1,0 +1,172 @@
+name: CI & Release Artifacts
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish artifacts to a GitHub Release (tags only or manual)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check-and-test:
+    name: Format, Clippy & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK4, Libadwaita & OpenOCD packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            openocd \
+            pkg-config
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy (zero warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit and integration test suite
+        run: cargo test --workspace -- --nocapture
+
+  package-and-publish:
+    name: Build & Publish Linux Artifacts
+    needs: check-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK4, Libadwaita & OpenOCD packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            openocd \
+            pkg-config
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries
+        run: cargo build --release --workspace
+
+      - name: Run CLI multi-board & workbench smoke checks
+        run: |
+          set -euo pipefail
+          ./target/release/sigprobe-cli --mode sim-fleet check
+          ./target/release/sigprobe-cli --mode sim-fleet soak --cycles 3 --interval-ms 10
+          ./target/release/sigprobe-cli --mode sim-nominal spi-xfer "9F 00 00 00"
+          ./target/release/sigprobe-cli --mode sim-nominal openocd-cmd "scan_chain"
+          ./target/release/sigprobe-cli --mode sim-nominal uart-cmd "bdinfo"
+          ./target/release/sigprobe-cli --mode sim-fleet flash generate-sample /tmp/sigprobe-ci.mot --len 4K
+          ./target/release/sigprobe-cli --mode sim-fleet flash inspect /tmp/sigprobe-ci.mot
+          ./target/release/sigprobe-cli --mode sim-fleet flash write /tmp/sigprobe-ci.mot
+          ./target/release/sigprobe-cli --mode sim-fleet flash erase --len 4K
+          rm -f /tmp/sigprobe-ci.mot
+          ./target/release/sigprobe-cli --mode sim-fleet baseline capture -o /tmp/golden.json
+          ./target/release/sigprobe-cli --mode sim-fleet baseline diff /tmp/golden.json
+          ./target/release/sigprobe-cli --mode sim-fleet report --format csv > /tmp/fleet.csv
+          test "$(wc -l < /tmp/fleet.csv)" -eq 7
+
+      - name: Package .tar.gz, .deb & SHA256SUMS
+        id: pkg
+        run: |
+          set -euo pipefail
+          VERSION="$(awk -F'"' '/^version *=/{print $2; exit}' Cargo.toml)"
+          ARCH="$(dpkg --print-architecture)"
+          BUNDLE="sigprobe-${VERSION}-linux-x86_64"
+
+          rm -rf dist
+          mkdir -p "dist/${BUNDLE}/assets"
+          install -m 0755 target/release/sigprobe "dist/${BUNDLE}/sigprobe"
+          install -m 0755 target/release/sigprobe-cli "dist/${BUNDLE}/sigprobe-cli"
+          install -m 0644 README.md BUILD.md "dist/${BUNDLE}/"
+          install -m 0644 assets/99-sigprobe.rules "dist/${BUNDLE}/assets/"
+          install -m 0644 assets/in.cqrtz.SigProbe.desktop "dist/${BUNDLE}/assets/"
+          install -m 0644 assets/in.cqrtz.SigProbe.svg "dist/${BUNDLE}/assets/"
+
+          tar -C dist -czf "dist/${BUNDLE}.tar.gz" "${BUNDLE}"
+          rm -rf "dist/${BUNDLE}"
+
+          DEB_ROOT="dist/deb-pkg"
+          mkdir -p \
+            "${DEB_ROOT}/DEBIAN" \
+            "${DEB_ROOT}/usr/bin" \
+            "${DEB_ROOT}/usr/share/applications" \
+            "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps" \
+            "${DEB_ROOT}/usr/lib/udev/rules.d"
+
+          install -m 0755 target/release/sigprobe "${DEB_ROOT}/usr/bin/sigprobe"
+          install -m 0755 target/release/sigprobe-cli "${DEB_ROOT}/usr/bin/sigprobe-cli"
+          install -m 0644 assets/in.cqrtz.SigProbe.desktop "${DEB_ROOT}/usr/share/applications/"
+          install -m 0644 assets/in.cqrtz.SigProbe.svg "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps/"
+          install -m 0644 assets/99-sigprobe.rules "${DEB_ROOT}/usr/lib/udev/rules.d/"
+
+          cat > "${DEB_ROOT}/DEBIAN/control" <<EOF
+          Package: sigprobe
+          Version: ${VERSION}
+          Section: devel
+          Priority: optional
+          Architecture: ${ARCH}
+          Depends: libgtk-4-1, libadwaita-1-0
+          Recommends: openocd
+          Maintainer: Charan Velusamy <charan.velusamy@cqrtz.in>
+          Description: Multi-board Linux hardware debugger for JTAG, Cheetah SPI, and Renesas boards
+           Native Rust + GTK4 + Libadwaita desktop workbench and CLI for signal quality,
+           TAP chain scanning, SPI bitrate sweeps, UART diagnostics, and soak testing.
+          EOF
+
+          dpkg-deb --build --root-owner-group "${DEB_ROOT}" "dist/sigprobe_${VERSION}_${ARCH}.deb"
+          rm -rf "${DEB_ROOT}"
+
+          (cd dist && sha256sum sigprobe-* sigprobe_* > SHA256SUMS.txt)
+          ls -lh dist
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sigprobe-linux-x86_64-${{ steps.pkg.outputs.version }}
+          path: dist/*
+          retention-days: 30
+
+      - name: Publish GitHub Release on tags
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', steps.pkg.outputs.version) }}
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/SHA256SUMS.txt

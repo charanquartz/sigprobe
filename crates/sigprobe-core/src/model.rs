@@ -1,22 +1,184 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JtagTransport {
+    #[default]
+    Jtag,
+    Swd,
+}
+
+impl JtagTransport {
+    pub fn openocd_name(self) -> &'static str {
+        match self {
+            Self::Jtag => "jtag",
+            Self::Swd => "swd",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Jtag => "JTAG",
+            Self::Swd => "SWD",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JtagHeaderLayout {
+    #[default]
+    Arm10Pin,
+    Arm20Pin,
+}
+
+impl JtagHeaderLayout {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Arm10Pin => "10-Pin Cortex",
+            Self::Arm20Pin => "20-Pin ARM",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpiBitOrder {
+    #[default]
+    MsbFirst,
+    LsbFirst,
+}
+
+impl SpiBitOrder {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MsbFirst => "MSB First",
+            Self::LsbFirst => "LSB First",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenesasFamily {
+    #[default]
+    RCarGen34,
+    RzG2V2,
+    RaCortexM,
+    Rx,
+    Rh850,
+    Rl78,
+}
+
+impl RenesasFamily {
+    pub const ALL: &'static [RenesasFamily] = &[
+        Self::RCarGen34,
+        Self::RzG2V2,
+        Self::RaCortexM,
+        Self::Rx,
+        Self::Rh850,
+        Self::Rl78,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RCarGen34 => "R-Car Gen3 / Gen4",
+            Self::RzG2V2 => "RZ/G2 & RZ/V2",
+            Self::RaCortexM => "RA (Cortex-M)",
+            Self::Rx => "RX Family",
+            Self::Rh850 => "RH850 Automotive",
+            Self::Rl78 => "RL78 Low-Power",
+        }
+    }
+
+    pub fn default_baud(self) -> u32 {
+        match self {
+            Self::RCarGen34 | Self::RzG2V2 | Self::RaCortexM | Self::Rx | Self::Rh850 => 115_200,
+            Self::Rl78 => 115_200,
+        }
+    }
+
+    pub fn expected_vdd_mv(self) -> u32 {
+        match self {
+            Self::RCarGen34 => 1_800,
+            Self::RzG2V2 | Self::RaCortexM | Self::Rx | Self::Rl78 => 3_300,
+            Self::Rh850 => 5_000,
+        }
+    }
+
+    pub fn debug_protocol(self) -> &'static str {
+        match self {
+            Self::RCarGen34 => "JTAG / CoreSight",
+            Self::RzG2V2 => "JTAG / SWD",
+            Self::RaCortexM => "SWD / JTAG",
+            Self::Rx => "FINE / JTAG",
+            Self::Rh850 => "LPD4 / JTAG",
+            Self::Rl78 => "TOOL0 (1-wire)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomUsbRule {
+    pub vid: u16,
+    pub pid: Option<u16>,
+    pub target: TargetKind,
+    pub label: String,
+}
+
+impl CustomUsbRule {
+    pub fn vid_pid_display(&self) -> String {
+        match self.pid {
+            Some(p) => format!("{:04x}:{:04x}", self.vid, p),
+            None => format!("{:04x}:*", self.vid),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProbeConfig {
+    pub jtag_transport: JtagTransport,
     pub jtag_tck_khz: u32,
+    pub jtag_header: JtagHeaderLayout,
     pub jtag_custom_cfg: Option<String>,
+    pub jtag_target_cfg: Option<String>,
     pub cheetah_max_khz: u32,
+    pub cheetah_spi_mode: u8,
+    pub cheetah_bit_order: SpiBitOrder,
+    pub cheetah_ss_line: u8,
+    pub cheetah_target_power: bool,
+    pub cheetah_lib_path: Option<String>,
+    pub renesas_family: RenesasFamily,
     pub renesas_baud: u32,
+    pub poll_interval_ms: u64,
+    #[serde(default)]
+    pub device_aliases: HashMap<String, String>,
+    #[serde(default)]
+    pub custom_usb_rules: Vec<CustomUsbRule>,
 }
 
 impl Default for ProbeConfig {
     fn default() -> Self {
         Self {
+            jtag_transport: JtagTransport::Jtag,
             jtag_tck_khz: 1_000,
+            jtag_header: JtagHeaderLayout::Arm10Pin,
             jtag_custom_cfg: None,
+            jtag_target_cfg: None,
             cheetah_max_khz: 40_000,
+            cheetah_spi_mode: 0,
+            cheetah_bit_order: SpiBitOrder::MsbFirst,
+            cheetah_ss_line: 0,
+            cheetah_target_power: false,
+            cheetah_lib_path: None,
+            renesas_family: RenesasFamily::RCarGen34,
             renesas_baud: 115_200,
+            poll_interval_ms: 1_500,
+            device_aliases: HashMap::new(),
+            custom_usb_rules: Vec::new(),
         }
     }
 }
@@ -177,7 +339,7 @@ pub struct SignalMetrics {
     pub clock_sweep: Vec<ClockSweepPoint>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JtagTapDevice {
     pub index: usize,
     pub idcode: u32,
@@ -186,6 +348,42 @@ pub struct JtagTapDevice {
     pub version: u8,
     pub ir_length: u8,
     pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpiFlashInfo {
+    pub jedec_bytes: [u8; 3],
+    pub vendor: String,
+    pub capacity_label: String,
+    pub sr1: Option<u8>,
+    pub sr2: Option<u8>,
+    pub busy: bool,
+    pub write_enabled: bool,
+    pub block_protect_bits: u8,
+    pub quad_enabled: bool,
+}
+
+impl SpiFlashInfo {
+    pub fn summary(&self) -> String {
+        format!(
+            "{} {} ({:02X} {:02X} {:02X})",
+            self.vendor,
+            self.capacity_label,
+            self.jedec_bytes[0],
+            self.jedec_bytes[1],
+            self.jedec_bytes[2]
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoopbackResult {
+    pub bytes_sent: usize,
+    pub bit_errors: usize,
+    pub ber: f64,
+    pub rtt_ms: f64,
+    pub passed: bool,
+    pub summary: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -240,10 +438,26 @@ impl UsbDeviceInfo {
     pub fn accessible(&self) -> bool {
         self.readable && self.writable
     }
+
+    /// Stable unique identifier across polls for multi-device fleet tracking.
+    pub fn stable_id(&self, prefix: &str) -> String {
+        let ser = self.serial.trim();
+        if !ser.is_empty() {
+            format!("{prefix}:{:04x}:{:04x}:{ser}", self.vid, self.pid)
+        } else {
+            format!(
+                "{prefix}:{:04x}:{:04x}:{}",
+                self.vid, self.pid, self.sysfs_name
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TargetSnapshot {
+    pub device_id: String,
+    pub slot_index: usize,
+    pub alias: Option<String>,
     pub kind: TargetKind,
     pub title: String,
     pub subtitle: String,
@@ -256,7 +470,9 @@ pub struct TargetSnapshot {
     pub jtag_taps: Vec<JtagTapDevice>,
     pub uart: Option<UartTelemetry>,
     pub cheetah_driver_loaded: Option<bool>,
+    pub cheetah_flash: Option<SpiFlashInfo>,
     pub cheetah_flash_jedec: Option<String>,
+    pub loopback: Option<LoopbackResult>,
     pub renesas_family_hint: Option<String>,
     pub history_signal: Vec<u8>,
     pub history_voltage_mv: Vec<u32>,
@@ -264,6 +480,16 @@ pub struct TargetSnapshot {
 }
 
 impl TargetSnapshot {
+    pub fn display_label(&self) -> String {
+        if let Some(alias) = self.alias.as_deref().filter(|s| !s.trim().is_empty()) {
+            alias.to_string()
+        } else if self.slot_index > 0 {
+            format!("{} #{}", self.kind.short_name(), self.slot_index + 1)
+        } else {
+            self.title.clone()
+        }
+    }
+
     pub fn count_by_severity(&self) -> (usize, usize, usize) {
         let mut pass = 0;
         let mut warn = 0;
@@ -285,6 +511,7 @@ pub struct LogEntry {
     pub timestamp: DateTime<Utc>,
     pub level: CheckSeverity,
     pub target: Option<TargetKind>,
+    pub device_id: Option<String>,
     pub message: String,
 }
 
@@ -293,6 +520,7 @@ pub struct LogEntry {
 pub enum FaultProfile {
     #[default]
     LiveHardware,
+    SimMultiBoardFleet,
     SimNominal,
     SimWeakJtagClock,
     SimFloatingVtref,
@@ -304,6 +532,7 @@ pub enum FaultProfile {
 impl FaultProfile {
     pub const ALL: &'static [FaultProfile] = &[
         Self::LiveHardware,
+        Self::SimMultiBoardFleet,
         Self::SimNominal,
         Self::SimWeakJtagClock,
         Self::SimFloatingVtref,
@@ -315,7 +544,8 @@ impl FaultProfile {
     pub fn label(self) -> &'static str {
         match self {
             Self::LiveHardware => "Live Hardware",
-            Self::SimNominal => "Sim: Nominal Bench",
+            Self::SimMultiBoardFleet => "Sim: 6-Board Lab Fleet",
+            Self::SimNominal => "Sim: 3-Board Nominal",
             Self::SimWeakJtagClock => "Sim: Weak JTAG Clock",
             Self::SimFloatingVtref => "Sim: Floating VTref",
             Self::SimIntermittentUsb => "Sim: Intermittent USB",
@@ -330,6 +560,31 @@ impl FaultProfile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceSoakStats {
+    pub device_id: String,
+    pub label: String,
+    pub kind: TargetKind,
+    pub cycles: u32,
+    pub pass_cycles: u32,
+    pub degraded_cycles: u32,
+    pub fail_cycles: u32,
+    pub min_signal: u8,
+    pub max_signal: u8,
+    pub avg_signal: f64,
+    pub p95_latency_ms: f64,
+    pub max_flaps: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SoakStatus {
+    pub running: bool,
+    pub target_cycles: u32,
+    pub completed_cycles: u32,
+    pub started_at: Option<DateTime<Utc>>,
+    pub devices: Vec<DeviceSoakStats>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BenchSnapshot {
     pub mode: FaultProfile,
     pub config: ProbeConfig,
@@ -339,27 +594,54 @@ pub struct BenchSnapshot {
     pub user_in_plugdev: bool,
     pub user_in_dialout: bool,
     pub all_usb_devices: Vec<UsbDeviceInfo>,
+    /// Unlimited connected hardware channels across JTAG, Cheetah SPI, and Renesas boards.
+    pub devices: Vec<TargetSnapshot>,
+    /// Primary slots kept for direct access and backward compatibility.
     pub jtag: TargetSnapshot,
     pub cheetah: TargetSnapshot,
     pub renesas: TargetSnapshot,
+    pub soak: SoakStatus,
     pub logs: Vec<LogEntry>,
+    pub poll_duration_ms: u64,
     pub captured_at: DateTime<Utc>,
 }
 
 impl BenchSnapshot {
-    pub fn targets(&self) -> [&TargetSnapshot; 3] {
-        [&self.jtag, &self.cheetah, &self.renesas]
+    pub fn devices_of(&self, kind: TargetKind) -> Vec<&TargetSnapshot> {
+        self.devices.iter().filter(|d| d.kind == kind).collect()
+    }
+
+    pub fn connected_count(&self) -> usize {
+        self.devices.iter().filter(|d| d.state.is_present()).count()
+    }
+
+    pub fn total_flaps(&self) -> u32 {
+        self.devices
+            .iter()
+            .map(|d| d.metrics.disconnect_flaps)
+            .sum()
+    }
+
+    pub fn total_faults(&self) -> (usize, usize) {
+        let mut fail = 0;
+        let mut warn = 0;
+        for d in &self.devices {
+            let (_, w, f) = d.count_by_severity();
+            warn += w;
+            fail += f;
+        }
+        (fail, warn)
     }
 
     pub fn overall_health_pct(&self) -> u8 {
         let mut sum: u32 = 0;
-        let mut connected_count: u32 = 0;
-        for t in self.targets() {
+        let mut connected: u32 = 0;
+        for t in &self.devices {
             if t.state.is_present() {
                 sum += u32::from(t.metrics.signal_strength_pct);
-                connected_count += 1;
+                connected += 1;
             }
         }
-        sum.checked_div(connected_count).unwrap_or(0) as u8
+        sum.checked_div(connected).unwrap_or(0) as u8
     }
 }
