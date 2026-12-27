@@ -3,6 +3,7 @@ use crate::views::{
     make_badge, make_metric_strip, make_section_header, make_stacked_field, set_badge_style,
     set_value_tone,
 };
+use crate::widgets::flash_map::FlashMemoryMap;
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
@@ -36,6 +37,10 @@ pub struct FlashPage {
     status_title_lbl: gtk4::Label,
     status_badge: gtk4::Label,
     progress_bar: gtk4::ProgressBar,
+    flash_map: FlashMemoryMap,
+    last_base_addr: Rc<Cell<u64>>,
+    last_bank_len: Rc<Cell<u64>>,
+    full_hex_text: Rc<RefCell<String>>,
     metric_exp_crc: gtk4::Label,
     metric_tgt_crc: gtk4::Label,
     metric_matched: gtk4::Label,
@@ -58,6 +63,10 @@ impl FlashPage {
         let selected_file: Rc<RefCell<Option<PathBuf>>> = Rc::new(RefCell::new(None));
         let last_crc_full = Rc::new(RefCell::new(String::new()));
         let last_sha_full = Rc::new(RefCell::new(String::new()));
+        let flash_map = FlashMemoryMap::new();
+        let last_base_addr = Rc::new(Cell::new(0u64));
+        let last_bank_len = Rc::new(Cell::new(65_536u64));
+        let full_hex_text = Rc::new(RefCell::new(String::new()));
 
         let outer = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
@@ -166,6 +175,34 @@ impl FlashPage {
             if let Some(&preset) = RenesasFlashPreset::ALL.get(dd.selected() as usize) {
                 addr_for_preset.set_text(&format!("0x{:08X}", preset.default_base_addr()));
                 cfg_for_preset.set_text(preset.default_target_cfg().unwrap_or(""));
+            }
+        });
+
+        let fm_sync1 = flash_map.clone();
+        let ba_sync1 = Rc::clone(&last_base_addr);
+        let bl_sync1 = Rc::clone(&last_bank_len);
+        let len_for_addr = len_entry.clone();
+        addr_entry.connect_changed(move |e| {
+            if let Ok(a) = parse_u64_addr(&e.text()) {
+                let l = parse_byte_length(&len_for_addr.text())
+                    .map(|v| v as u64)
+                    .unwrap_or_else(|_| bl_sync1.get());
+                ba_sync1.set(a);
+                bl_sync1.set(l);
+                fm_sync1.set_window(a, l);
+            }
+        });
+
+        let fm_sync2 = flash_map.clone();
+        let ba_sync2 = Rc::clone(&last_base_addr);
+        let bl_sync2 = Rc::clone(&last_bank_len);
+        let addr_for_len = addr_entry.clone();
+        len_entry.connect_changed(move |e| {
+            if let Ok(l) = parse_byte_length(&e.text()) {
+                let a = parse_u64_addr(&addr_for_len.text()).unwrap_or_else(|_| ba_sync2.get());
+                ba_sync2.set(a);
+                bl_sync2.set(l as u64);
+                fm_sync2.set_window(a, l as u64);
             }
         });
 
@@ -381,6 +418,7 @@ impl FlashPage {
 
         status_card.append(&status_top);
         status_card.append(&progress_bar);
+        status_card.append(flash_map.widget());
         status_card.append(&metric_strip);
 
         // Recessed Dark Terminal & Hex Preview Frame
@@ -408,6 +446,11 @@ impl FlashPage {
             .build();
         switcher.add_css_class("sigprobe-tabs");
         let insp_spacer = gtk4::Box::builder().hexpand(true).build();
+        let hex_search = gtk4::SearchEntry::builder()
+            .placeholder_text("Filter hex/ASCII…")
+            .width_chars(18)
+            .visible(false)
+            .build();
         let copy_hex_btn = gtk4::Button::builder()
             .label("Copy Hex")
             .visible(false)
@@ -417,6 +460,7 @@ impl FlashPage {
         clear_log_btn.add_css_class("flat");
         inspector_hdr.append(&switcher);
         inspector_hdr.append(&insp_spacer);
+        inspector_hdr.append(&hex_search);
         inspector_hdr.append(&copy_hex_btn);
         inspector_hdr.append(&clear_log_btn);
 
@@ -488,10 +532,35 @@ impl FlashPage {
 
         let clr_ref = clear_log_btn.clone();
         let cpy_ref = copy_hex_btn.clone();
+        let srch_ref = hex_search.clone();
         inspector_stack.connect_visible_child_name_notify(move |st| {
             let is_hex = st.visible_child_name().as_deref() == Some("hex");
             clr_ref.set_visible(!is_hex);
             cpy_ref.set_visible(is_hex);
+            srch_ref.set_visible(is_hex);
+        });
+
+        let hb_filter = hex_buffer.clone();
+        let raw_hex_ref = Rc::clone(&full_hex_text);
+        hex_search.connect_search_changed(move |entry| {
+            let q = entry.text().trim().to_ascii_lowercase();
+            let raw = raw_hex_ref.borrow();
+            if raw.is_empty() {
+                return;
+            }
+            if q.is_empty() {
+                hb_filter.set_text(&raw);
+            } else {
+                let matched: Vec<&str> = raw
+                    .lines()
+                    .filter(|l| l.to_ascii_lowercase().contains(&q))
+                    .collect();
+                if matched.is_empty() {
+                    hb_filter.set_text(&format!("No hex/ASCII rows matching '{q}'.\n"));
+                } else {
+                    hb_filter.set_text(&matched.join("\n"));
+                }
+            }
         });
 
         let lb_clr = log_buffer.clone();
@@ -556,6 +625,10 @@ impl FlashPage {
             status_title_lbl,
             status_badge,
             progress_bar,
+            flash_map,
+            last_base_addr,
+            last_bank_len,
+            full_hex_text,
             metric_exp_crc,
             metric_tgt_crc,
             metric_matched,
@@ -613,6 +686,8 @@ impl FlashPage {
                         }
                     };
                     let img = p_self.selected_file.borrow().clone();
+                    p_self.last_base_addr.set(job.base_address);
+                    p_self.last_bank_len.set(job.length as u64);
                     p_self.set_busy(op);
                     let _ = tx.send(WorkerCommand::RunFlashOp {
                         op,
@@ -792,6 +867,8 @@ impl FlashPage {
             self.progress_bar.set_fraction(0.0);
         }
         self.status_title_lbl.set_label(&res.summary);
+        self.flash_map
+            .update_from_result(res, self.last_base_addr.get(), self.last_bank_len.get());
 
         if let Some(info) = &res.image_info {
             let fname = std::path::Path::new(&info.path)
@@ -880,6 +957,7 @@ impl FlashPage {
         );
 
         if let Some(hex) = &res.hex_preview {
+            *self.full_hex_text.borrow_mut() = hex.clone();
             self.hex_buffer.set_text(hex);
             if matches!(res.op, FlashOpKind::Inspect | FlashOpKind::Readback) {
                 self.inspector_stack.set_visible_child_name("hex");

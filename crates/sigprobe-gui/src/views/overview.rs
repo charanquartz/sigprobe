@@ -1,9 +1,10 @@
 use crate::app::WorkerCommand;
 use crate::views::{
-    clear_listbox, make_badge, make_metric_strip, make_plain_row, make_section_header,
-    make_status_dot, set_badge_style, set_dot_style, set_value_tone, state_css, state_dot_css,
-    target_accent, target_icon, target_value_tone,
+    clear_listbox, make_badge, make_plain_row, make_section_header, make_status_dot,
+    set_badge_style, set_dot_style, set_value_tone, state_css, state_dot_css, target_accent,
+    target_icon, target_value_tone,
 };
+use crate::widgets::gauges::FleetVisualDeck;
 use crate::widgets::signal_chart::MiniSparkline;
 use gtk4::gdk;
 use gtk4::prelude::*;
@@ -37,11 +38,7 @@ struct FleetCardWidgets {
 pub struct OverviewPage {
     root: gtk4::ScrolledWindow,
     notice_strip: gtk4::Box,
-    kpi_health: gtk4::Label,
-    kpi_connected: gtk4::Label,
-    kpi_faults: gtk4::Label,
-    kpi_flaps: gtk4::Label,
-    kpi_poll: gtk4::Label,
+    visual_deck: FleetVisualDeck,
     fleet_flow: gtk4::FlowBox,
     fleet_count_lbl: gtk4::Label,
     fleet_cards: Rc<RefCell<Vec<FleetCardWidgets>>>,
@@ -51,6 +48,7 @@ pub struct OverviewPage {
     openocd_badge: gtk4::Label,
     groups_row: adw::ActionRow,
     groups_badge: gtk4::Label,
+    usb_power_badge: gtk4::Label,
     usb_list: gtk4::ListBox,
     usb_search_text: Rc<RefCell<String>>,
     show_root_hubs: Rc<Cell<bool>>,
@@ -101,19 +99,8 @@ impl OverviewPage {
         notice_strip.append(&notice_lbl);
         notice_strip.append(&demo_btn);
 
-        // Unified 5-cell Telemetry Strip
-        let (kpi_strip, kpi_vals) = make_metric_strip(&[
-            ("FLEET HEALTH", "0%"),
-            ("CONNECTED", "0 / 3"),
-            ("CHECKS", "0 fail · 0 warn"),
-            ("FLAPS", "0"),
-            ("POLL LATENCY", "—"),
-        ]);
-        let kpi_health = kpi_vals[0].clone();
-        let kpi_connected = kpi_vals[1].clone();
-        let kpi_faults = kpi_vals[2].clone();
-        let kpi_flaps = kpi_vals[3].clone();
-        let kpi_poll = kpi_vals[4].clone();
+        // Visual Telemetry Deck: Radial Health Arc + Check Distribution Bar + Channel Comparison Bars
+        let visual_deck = FleetVisualDeck::new();
 
         // Hardware Channels Section Header + FlowBox
         let fleet_count_lbl = gtk4::Label::builder()
@@ -170,9 +157,11 @@ impl OverviewPage {
             .spacing(10)
             .valign(gtk4::Align::Center)
             .build();
+        let usb_power_badge = make_badge("0 mA", "badge-neutral");
+        usb_power_badge.set_valign(gtk4::Align::Center);
         let usb_search = gtk4::SearchEntry::builder()
             .placeholder_text("Filter VID:PID, driver, device…")
-            .width_chars(26)
+            .width_chars(24)
             .build();
         let hub_lbl = gtk4::Label::builder().label("Root hubs").build();
         hub_lbl.add_css_class("caption");
@@ -181,6 +170,7 @@ impl OverviewPage {
             .active(false)
             .valign(gtk4::Align::Center)
             .build();
+        usb_controls.append(&usb_power_badge);
         usb_controls.append(&usb_search);
         usb_controls.append(&hub_lbl);
         usb_controls.append(&hub_switch);
@@ -192,7 +182,7 @@ impl OverviewPage {
         usb_list.add_css_class("boxed-list");
 
         content.append(&notice_strip);
-        content.append(&kpi_strip);
+        content.append(visual_deck.widget());
         content.append(&fleet_hdr);
         content.append(&fleet_flow);
         content.append(&env_hdr);
@@ -214,11 +204,7 @@ impl OverviewPage {
         let page = Self {
             root,
             notice_strip,
-            kpi_health,
-            kpi_connected,
-            kpi_faults,
-            kpi_flaps,
-            kpi_poll,
+            visual_deck,
             fleet_flow,
             fleet_count_lbl,
             fleet_cards: Rc::new(RefCell::new(Vec::new())),
@@ -228,6 +214,7 @@ impl OverviewPage {
             openocd_badge,
             groups_row,
             groups_badge,
+            usb_power_badge,
             usb_list,
             usb_search_text,
             show_root_hubs,
@@ -265,59 +252,26 @@ impl OverviewPage {
 
     pub fn update(&self, snap: &BenchSnapshot) {
         let connected = snap.connected_count();
-        let total = snap.devices.len();
-        let (fails, warns) = snap.total_faults();
+        self.visual_deck.update(snap);
 
-        let health = snap.overall_health_pct();
-        let flaps = snap.total_flaps();
-
-        self.kpi_health.set_label(&format!("{health}%"));
-        set_value_tone(
-            &self.kpi_health,
-            if connected == 0 {
-                "val-muted"
-            } else if health >= 75 {
-                "val-ok"
-            } else if health >= 45 {
-                "val-warn"
-            } else {
-                "val-err"
-            },
+        let total_ma: u32 = snap
+            .all_usb_devices
+            .iter()
+            .filter(|d| !d.is_root_hub)
+            .filter_map(|d| d.max_power_ma)
+            .sum();
+        let pwr_css = if total_ma > 1200 {
+            "badge-warn"
+        } else if total_ma > 0 {
+            "badge-info"
+        } else {
+            "badge-neutral"
+        };
+        set_badge_style(
+            &self.usb_power_badge,
+            &format!("{total_ma} mA BUS"),
+            pwr_css,
         );
-
-        self.kpi_connected
-            .set_label(&format!("{connected} / {total} active"));
-        set_value_tone(
-            &self.kpi_connected,
-            if connected > 0 {
-                "val-cyan"
-            } else {
-                "val-muted"
-            },
-        );
-
-        self.kpi_faults
-            .set_label(&format!("{fails} fail · {warns} warn"));
-        set_value_tone(
-            &self.kpi_faults,
-            if fails > 0 {
-                "val-err"
-            } else if warns > 0 {
-                "val-warn"
-            } else {
-                "val-ok"
-            },
-        );
-
-        self.kpi_flaps.set_label(&flaps.to_string());
-        set_value_tone(
-            &self.kpi_flaps,
-            if flaps == 0 { "val-ok" } else { "val-warn" },
-        );
-
-        self.kpi_poll
-            .set_label(&format!("{} ms", snap.poll_duration_ms));
-        set_value_tone(&self.kpi_poll, "val-cyan");
 
         self.fleet_count_lbl.set_label(&format!(
             "{} JTAG · {} Cheetah · {} Renesas",
