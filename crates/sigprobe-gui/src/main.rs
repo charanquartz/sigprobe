@@ -27,23 +27,392 @@ use std::time::Duration;
 const APP_ID: &str = "in.cqrtz.SigProbe";
 const EMBEDDED_ICON_SVG: &str = include_str!("../../../assets/in.cqrtz.SigProbe.svg");
 
-/// Native GNOME HIG + Libadwaita stylesheet:
-/// - Hairline-separated metric strips instead of box-in-box soup
-/// - Explicit GNOME semantic colors (Blue #3584e4 for Info/CLK — never Yaru orange!)
-/// - Subtle 8px status dots for sidebar navigation
+/// Precision Instrument Graphite stylesheet (inspired by Saleae Logic 2, Linear, Zed):
+/// - Strict tonal elevation hierarchy (#090b0f well -> #0e1116 canvas -> #12161d chrome -> #171c24 panel)
+/// - Monochrome chrome; color is strictly earned by real hardware telemetry, status, and waveforms
+/// - Crisp 1px structural hairlines (no noisy rainbow borders or flat SaaS boxes)
 const APP_CSS: &str = r#"
-.sigprobe-card {
+:root {
+    --accent-bg-color: #2f81f7;
+    --accent-fg-color: #ffffff;
+    --accent-color: #58a6ff;
+    --success-bg-color: #2ea043;
+    --warning-bg-color: #d29922;
+    --error-bg-color: #f85149;
+}
+
+window.sigprobe-dark {
+    --window-bg-color: #0e1116;
+    --window-fg-color: #e6edf3;
+    --view-bg-color: #0e1116;
+    --view-fg-color: #e6edf3;
+    --headerbar-bg-color: #12161d;
+    --headerbar-fg-color: #e6edf3;
+    --headerbar-backdrop-color: #101319;
+    --headerbar-border-color: #222936;
+    --sidebar-bg-color: #12161d;
+    --sidebar-fg-color: #e6edf3;
+    --sidebar-backdrop-color: #101319;
+    --sidebar-border-color: #222936;
+    --card-bg-color: #161b23;
+    --card-fg-color: #e6edf3;
+    --popover-bg-color: #1c222d;
+    --popover-fg-color: #e6edf3;
+    --dialog-bg-color: #161b23;
+    --dialog-fg-color: #e6edf3;
+    --accent-bg-color: #2f81f7;
+    --accent-fg-color: #ffffff;
+    --accent-color: #58a6ff;
+}
+
+window.sigprobe-light {
+    --window-bg-color: #f4f6f9;
+    --window-fg-color: #111827;
+    --view-bg-color: #f4f6f9;
+    --view-fg-color: #111827;
+    --headerbar-bg-color: #ebeff5;
+    --headerbar-fg-color: #111827;
+    --headerbar-backdrop-color: #e6ebf2;
+    --headerbar-border-color: #d2dae6;
+    --sidebar-bg-color: #ebeff5;
+    --sidebar-fg-color: #111827;
+    --sidebar-backdrop-color: #e6ebf2;
+    --sidebar-border-color: #d2dae6;
+    --card-bg-color: #ffffff;
+    --card-fg-color: #111827;
+    --popover-bg-color: #ffffff;
+    --popover-fg-color: #111827;
+    --dialog-bg-color: #ffffff;
+    --dialog-fg-color: #111827;
+    --accent-bg-color: #2563eb;
+    --accent-fg-color: #ffffff;
+    --accent-color: #1d4ed8;
+}
+
+/* Override Ubuntu Yaru orange on switches, primary buttons, progress bars */
+switch:checked {
+    background-color: var(--accent-bg-color);
+}
+
+button.suggested-action {
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+    font-weight: 600;
+}
+
+button.suggested-action:hover {
+    background-color: #4493ff;
+}
+
+progressbar > trough {
+    background-color: #1e2531;
+    border-radius: 999px;
+    min-height: 5px;
+}
+
+window.sigprobe-light progressbar > trough {
+    background-color: #dde4ee;
+}
+
+progressbar > trough > progress {
+    background-color: var(--accent-bg-color);
+    border-radius: 999px;
+    min-height: 5px;
+}
+
+/* Headerbar & Toolbar refinement */
+headerbar {
+    min-height: 44px;
+    box-shadow: inset 0 -1px 0 var(--headerbar-border-color);
+}
+
+.brand-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+}
+
+.brand-ver {
+    font-family: monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background-color: alpha(@window_fg_color, 0.07);
+    color: alpha(@window_fg_color, 0.56);
+}
+
+.page-crumb {
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.1px;
+}
+
+.btn-probe {
+    background-color: alpha(#2f81f7, 0.14);
+    border: 1px solid alpha(#58a6ff, 0.34);
+    color: #79c0ff;
+    font-weight: 600;
+}
+
+.btn-probe:hover {
+    background-color: alpha(#2f81f7, 0.24);
+    border-color: #58a6ff;
+}
+
+window.sigprobe-light .btn-probe {
+    background-color: alpha(#2563eb, 0.10);
+    border: 1px solid alpha(#2563eb, 0.30);
+    color: #1d4ed8;
+}
+
+.btn-erase-caution {
+    background-color: alpha(#f85149, 0.10);
+    border: 1px solid alpha(#f85149, 0.32);
+    color: #ff7b72;
+    font-weight: 600;
+}
+
+.btn-erase-caution:hover {
+    background-color: alpha(#f85149, 0.20);
+    border-color: #f85149;
+}
+
+window.sigprobe-light .btn-erase-caution {
+    color: #cf222e;
+    border-color: alpha(#cf222e, 0.35);
+}
+
+/* Grouped precision sidebar (Linear / Zed inspired — single-line, quiet monochrome) */
+.navigation-sidebar {
+    background-color: transparent;
+    padding-top: 6px;
+    padding-bottom: 10px;
+}
+
+.navigation-sidebar row {
+    border-radius: 7px;
+    margin: 1px 8px;
+    padding: 0;
+    min-height: 32px;
+    outline: none;
+}
+
+.navigation-sidebar row:focus-visible {
+    outline: 1px solid alpha(#58a6ff, 0.65);
+    outline-offset: -1px;
+}
+
+.navigation-sidebar row.nav-section-row {
+    min-height: 22px;
+    margin-top: 10px;
+    margin-bottom: 2px;
+    background-color: transparent;
+}
+
+.navigation-sidebar row.nav-section-row:hover {
+    background-color: transparent;
+}
+
+.nav-section-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: alpha(@window_fg_color, 0.40);
+}
+
+.navigation-sidebar row:selected {
+    background-color: #1c2330;
+    box-shadow: inset 2px 0 0 0 #58a6ff;
+}
+
+window.sigprobe-light .navigation-sidebar row:selected {
+    background-color: #dce6f5;
+    box-shadow: inset 2px 0 0 0 #2563eb;
+}
+
+.nav-icon {
+    color: alpha(@window_fg_color, 0.54);
+}
+
+.navigation-sidebar row:selected .nav-icon {
+    color: var(--window-fg-color);
+}
+
+.nav-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: alpha(@window_fg_color, 0.80);
+}
+
+.navigation-sidebar row:selected .nav-label {
+    font-weight: 600;
+    color: var(--window-fg-color);
+}
+
+.nav-stat {
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: alpha(@window_fg_color, 0.56);
+}
+
+/* Structural panels, cards, and boxed lists */
+window.sigprobe-dark .card,
+window.sigprobe-dark list.boxed-list {
+    background-color: #161b23;
+    border: 1px solid #242b38;
+    box-shadow: none;
+}
+
+window.sigprobe-light .card,
+window.sigprobe-light list.boxed-list {
+    border: 1px solid #d4dce8;
+    box-shadow: none;
+}
+
+.panel-surface {
+    background-color: #161b23;
+    border: 1px solid #242b38;
+    border-radius: 10px;
     padding: 14px 16px;
 }
 
-.metric-strip {
-    background-color: alpha(@window_fg_color, 0.03);
-    border: 1px solid alpha(@window_fg_color, 0.08);
+window.sigprobe-light .panel-surface {
+    background-color: #ffffff;
+    border: 1px solid #d4dce8;
+}
+
+.channel-card {
+    background-color: #161b23;
+    border: 1px solid #242b38;
     border-radius: 10px;
+    padding: 13px 15px;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.channel-card:hover {
+    background-color: #1a202a;
+    border-color: #364154;
+}
+
+window.sigprobe-light .channel-card {
+    background-color: #ffffff;
+    border: 1px solid #d4dce8;
+}
+
+window.sigprobe-light .channel-card:hover {
+    background-color: #f8fafc;
+    border-color: #94a3b8;
+}
+
+/* Subtle 3px protocol swatch dot (NOT a giant pastel box or card roof) */
+.proto-swatch {
+    border-radius: 999px;
+    min-width: 8px;
+    min-height: 8px;
+}
+.swatch-jtag    { background-color: #38bdf8; }
+.swatch-cheetah { background-color: #3fb950; }
+.swatch-renesas { background-color: #a78bfa; }
+
+/* Sleek inline empty/notice strip (replaces chunky AdwBanner) */
+.notice-strip {
+    background-color: #141922;
+    border: 1px solid #253044;
+    border-radius: 9px;
+    padding: 8px 14px;
+}
+
+window.sigprobe-light .notice-strip {
+    background-color: #eef4fc;
+    border: 1px solid #c4d7f2;
+}
+
+/* Section kickers & stacked field labels */
+.section-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.75px;
+    color: alpha(@window_fg_color, 0.56);
+}
+
+.field-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.55px;
+    color: alpha(@window_fg_color, 0.54);
+}
+
+/* Compact parameter toolbar */
+.param-bar {
+    background-color: #141921;
+    border: 1px solid #232a36;
+    border-radius: 9px;
+    padding: 7px 12px;
+}
+
+window.sigprobe-light .param-bar {
+    background-color: #eef2f7;
+    border: 1px solid #d4dce8;
+}
+
+/* Segmented tab switcher polish */
+stackswitcher.sigprobe-tabs {
+    background-color: #12161d;
+    border: 1px solid #242b38;
+    border-radius: 8px;
+    padding: 2px;
+}
+
+window.sigprobe-light stackswitcher.sigprobe-tabs {
+    background-color: #e6ecf4;
+    border: 1px solid #cfd8e5;
+}
+
+stackswitcher.sigprobe-tabs > togglebutton {
+    border-radius: 6px;
+    min-height: 28px;
+    padding: 2px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    color: alpha(@window_fg_color, 0.62);
+}
+
+stackswitcher.sigprobe-tabs > togglebutton:checked {
+    background-color: #212836;
+    color: var(--window-fg-color);
+}
+
+window.sigprobe-light stackswitcher.sigprobe-tabs > togglebutton:checked {
+    background-color: #ffffff;
+    color: #111827;
+}
+
+/* Hairline telemetry strip */
+.metric-strip {
+    background-color: #131820;
+    border: 1px solid #232a36;
+    border-radius: 9px;
+}
+
+window.sigprobe-light .metric-strip {
+    background-color: #ffffff;
+    border: 1px solid #d4dce8;
 }
 
 .metric-cell {
     padding: 9px 14px;
+}
+
+.metric-caption {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.65px;
+    color: alpha(@window_fg_color, 0.50);
 }
 
 .metric-value {
@@ -52,23 +421,86 @@ const APP_CSS: &str = r#"
     font-weight: 700;
 }
 
-.idc-shroud {
-    background-color: alpha(@window_fg_color, 0.025);
-    border: 1px solid alpha(@window_fg_color, 0.11);
-    border-radius: 12px;
-    padding: 12px 14px;
-}
-
-.pin-row {
-    background-color: alpha(@window_fg_color, 0.03);
-    border: 1px solid alpha(@window_fg_color, 0.075);
+/* Card inline 3-column tabular spec grid */
+.card-specs {
+    background-color: #11151c;
+    border: 1px solid #1f2633;
     border-radius: 7px;
     padding: 6px 10px;
 }
 
+window.sigprobe-light .card-specs {
+    background-color: #f6f8fb;
+    border: 1px solid #e2e8f0;
+}
+
+.spec-k {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: alpha(@window_fg_color, 0.44);
+}
+
+.spec-v {
+    font-family: monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: alpha(@window_fg_color, 0.88);
+}
+
+/* Earned semantic telemetry value tones */
+.val-ok      { color: #3fb950; }
+.val-warn    { color: #e3b341; }
+.val-err     { color: #ff7b72; }
+.val-cyan    { color: #58a6ff; }
+.val-emerald { color: #3fb950; }
+.val-violet  { color: #bc8cff; }
+.val-amber   { color: #e3b341; }
+.val-muted   { color: alpha(@window_fg_color, 0.48); }
+
+window.sigprobe-light .val-ok      { color: #1a7f37; }
+window.sigprobe-light .val-warn    { color: #9a6700; }
+window.sigprobe-light .val-err     { color: #cf222e; }
+window.sigprobe-light .val-cyan    { color: #0969da; }
+window.sigprobe-light .val-emerald { color: #1a7f37; }
+window.sigprobe-light .val-violet  { color: #8250df; }
+window.sigprobe-light .val-amber   { color: #9a6700; }
+
+/* Left severity accent on diagnostic check & log rows */
+.sev-row-pass    { box-shadow: inset 3px 0 0 0 #2ea043; }
+.sev-row-info    { box-shadow: inset 3px 0 0 0 #388bfd; }
+.sev-row-warn    { box-shadow: inset 3px 0 0 0 #d29922; }
+.sev-row-fail    { box-shadow: inset 3px 0 0 0 #f85149; }
+.sev-row-neutral { box-shadow: inset 3px 0 0 0 alpha(@window_fg_color, 0.16); }
+
+/* Hardware Pinout IDC Shroud & Pin Table */
+.idc-shroud {
+    background-color: #11151c;
+    border: 1px solid #232a36;
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+
+window.sigprobe-light .idc-shroud {
+    background-color: #ffffff;
+    border: 1px solid #d4dce8;
+}
+
+.pin-row {
+    background-color: #161b23;
+    border: 1px solid #232a36;
+    border-radius: 7px;
+    padding: 6px 10px;
+}
+
+window.sigprobe-light .pin-row {
+    background-color: #f8fafc;
+    border: 1px solid #dce3ee;
+}
+
 .pin-row-fault {
-    border-color: alpha(#e01b24, 0.72);
-    background-color: alpha(#e01b24, 0.10);
+    border-color: alpha(#f85149, 0.72);
+    background-color: alpha(#f85149, 0.10);
 }
 
 .pin-index {
@@ -78,94 +510,214 @@ const APP_CSS: &str = r#"
     padding: 2px 6px;
     border-radius: 5px;
     background-color: alpha(@window_fg_color, 0.08);
+    color: alpha(@window_fg_color, 0.78);
 }
 
 .pin-index-one {
-    background-color: alpha(#2ec27e, 0.22);
-    color: #2ec27e;
+    background-color: alpha(#e3b341, 0.22);
+    color: #e3b341;
+    border: 1px solid alpha(#e3b341, 0.45);
+}
+
+.pin-volt {
+    color: #e3b341;
+    font-weight: 600;
+}
+
+window.sigprobe-light .pin-volt {
+    color: #9a6700;
+}
+
+/* Deep recessed instrument terminal frame (#090b0f) */
+.terminal-frame {
+    background-color: #090b0f;
+    border: 1px solid #232a36;
+    border-radius: 10px;
+}
+
+window.sigprobe-light .terminal-frame {
+    background-color: #ffffff;
+    border: 1px solid #cfd8e5;
+}
+
+.terminal-header {
+    background-color: #131820;
+    border-bottom: 1px solid #222936;
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+    padding: 8px 12px;
+}
+
+window.sigprobe-light .terminal-header {
+    background-color: #eef2f7;
+    border-bottom: 1px solid #d4dce8;
+}
+
+.terminal-prompt-bar {
+    background-color: #11151c;
+    border-top: 1px solid #222936;
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
+    padding: 8px 12px;
+}
+
+window.sigprobe-light .terminal-prompt-bar {
+    background-color: #f4f7fb;
+    border-top: 1px solid #d4dce8;
 }
 
 .console-view {
-    background-color: alpha(@window_fg_color, 0.035);
-    border: 1px solid alpha(@window_fg_color, 0.09);
-    border-radius: 8px;
+    background-color: #090b0f;
+    color: #d6e0ec;
     font-size: 12px;
 }
 
-.status-bar {
-    padding: 5px 14px;
-    border-top: 1px solid alpha(@window_fg_color, 0.09);
-    background-color: alpha(@window_fg_color, 0.02);
+.console-view text {
+    background-color: #090b0f;
+    color: #d6e0ec;
 }
 
+window.sigprobe-light .console-view,
+window.sigprobe-light .console-view text {
+    background-color: #fbfcfe;
+    color: #111827;
+}
+
+.code-well {
+    border: 1px solid #232a36;
+    border-radius: 9px;
+}
+
+window.sigprobe-light .code-well {
+    border: 1px solid #cfd8e5;
+}
+
+.cmd-chip {
+    background-color: #181e28;
+    border: 1px solid #2a3344;
+    color: #a9b8cc;
+    border-radius: 6px;
+    padding: 2px 8px;
+    min-height: 24px;
+    font-size: 11px;
+}
+
+.cmd-chip:hover {
+    background-color: #212938;
+    border-color: #41506b;
+    color: #e6edf3;
+}
+
+window.sigprobe-light .cmd-chip {
+    background-color: #ffffff;
+    border: 1px solid #cfd8e5;
+    color: #334155;
+}
+
+/* Bottom status bar */
+.status-bar {
+    padding: 5px 14px;
+    min-height: 28px;
+    border-top: 1px solid #222936;
+    background-color: #10141b;
+}
+
+window.sigprobe-light .status-bar {
+    border-top: 1px solid #d2dae6;
+    background-color: #e9eef5;
+}
+
+/* Glowing live dots */
 .status-dot {
     border-radius: 999px;
-    min-width: 8px;
-    min-height: 8px;
+    min-width: 7px;
+    min-height: 7px;
 }
 
 .dot-ok {
-    background-color: #2ec27e;
+    background-color: #3fb950;
+    box-shadow: 0 0 6px alpha(#3fb950, 0.55);
 }
 
 .dot-warn {
-    background-color: #e5a50a;
+    background-color: #e3b341;
+    box-shadow: 0 0 6px alpha(#e3b341, 0.50);
 }
 
 .dot-err {
-    background-color: #e01b24;
+    background-color: #f85149;
+    box-shadow: 0 0 6px alpha(#f85149, 0.55);
 }
 
 .dot-info {
-    background-color: #3584e4;
+    background-color: #58a6ff;
+    box-shadow: 0 0 6px alpha(#58a6ff, 0.55);
 }
 
 .dot-neutral {
-    background-color: alpha(@window_fg_color, 0.30);
+    background-color: alpha(@window_fg_color, 0.24);
 }
 
+/* Crisp compact telemetry badges */
 .state-badge {
-    font-size: 11px;
+    font-family: monospace;
+    font-size: 10px;
     font-weight: 700;
+    letter-spacing: 0.45px;
     padding: 2px 7px;
     border-radius: 5px;
 }
 
 .badge-ok {
-    background-color: alpha(#2ec27e, 0.16);
-    color: #2ec27e;
+    background-color: alpha(#2ea043, 0.16);
+    border: 1px solid alpha(#3fb950, 0.34);
+    color: #3fb950;
 }
 
 .badge-warn {
-    background-color: alpha(#e5a50a, 0.18);
-    color: #e5a50a;
+    background-color: alpha(#d29922, 0.16);
+    border: 1px solid alpha(#e3b341, 0.34);
+    color: #e3b341;
 }
 
 .badge-err {
-    background-color: alpha(#e01b24, 0.16);
-    color: #f66151;
+    background-color: alpha(#f85149, 0.16);
+    border: 1px solid alpha(#ff7b72, 0.34);
+    color: #ff7b72;
 }
 
 .badge-info {
-    background-color: alpha(#3584e4, 0.18);
-    color: #62a0ea;
+    background-color: alpha(#388bfd, 0.16);
+    border: 1px solid alpha(#58a6ff, 0.34);
+    color: #79c0ff;
+}
+
+.badge-violet {
+    background-color: alpha(#a371f7, 0.16);
+    border: 1px solid alpha(#bc8cff, 0.34);
+    color: #d2a8ff;
 }
 
 .badge-neutral {
-    background-color: alpha(@window_fg_color, 0.08);
-    color: alpha(@window_fg_color, 0.72);
+    background-color: alpha(@window_fg_color, 0.06);
+    border: 1px solid alpha(@window_fg_color, 0.13);
+    color: alpha(@window_fg_color, 0.58);
 }
 
-.nav-stat {
-    font-family: monospace;
-    font-size: 11px;
-    font-weight: 600;
-    color: alpha(@window_fg_color, 0.65);
+window.sigprobe-light .badge-ok     { color: #1a7f37; }
+window.sigprobe-light .badge-warn   { color: #9a6700; }
+window.sigprobe-light .badge-err    { color: #cf222e; }
+window.sigprobe-light .badge-info   { color: #0969da; }
+window.sigprobe-light .badge-violet { color: #8250df; }
+
+/* Compact switch rows inside inspector panels */
+.compact-switch-row {
+    padding: 5px 0;
 }
 "#;
 
 /// Installs both the custom SVG icon and a matching XDG `.desktop` entry into `~/.local/share`
-/// so GNOME Shell / Ubuntu Dock resolves `in.cqrtz.SigProbe` to the custom icon instead of a generic gear.
+/// so GNOME Shell / Ubuntu Dock resolves `in.cqrtz.SigProbe` to the custom icon.
 fn install_and_register_app_icon(display: &gdk::Display) {
     let base_data = std::env::var("XDG_DATA_HOME")
         .ok()
@@ -225,8 +777,6 @@ fn main() -> glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
 
     application.connect_startup(|app| {
-        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
-
         if let Some(display) = gdk::Display::default() {
             install_and_register_app_icon(&display);
             let provider = gtk4::CssProvider::new();
@@ -272,6 +822,10 @@ fn build_ui(app: &adw::Application) {
         return;
     }
 
+    // Set ForceDark AFTER AdwApplication::startup has initialized Libadwaita & Display.
+    let style_mgr = adw::StyleManager::default();
+    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
+
     let (cmd_tx, evt_rx, initial_cfg) = spawn_bench_worker();
     let latest_snap: Rc<RefCell<Option<BenchSnapshot>>> = Rc::new(RefCell::new(None));
     let config_state: Rc<RefCell<ProbeConfig>> = Rc::new(RefCell::new(initial_cfg));
@@ -284,7 +838,7 @@ fn build_ui(app: &adw::Application) {
 
     let stack = gtk4::Stack::builder()
         .transition_type(gtk4::StackTransitionType::Crossfade)
-        .transition_duration(100)
+        .transition_duration(90)
         .build();
 
     let sidebar_list = gtk4::ListBox::builder()
@@ -292,37 +846,33 @@ fn build_ui(app: &adw::Application) {
         .build();
     sidebar_list.add_css_class("navigation-sidebar");
 
-    // Clean GNOME-native sidebar rows: subtle tabular value + 8px status dot (zero noisy pills!)
-    let (row_overview, stat_overview, dot_overview) = make_nav_row(
-        "view-grid-symbolic",
-        "Fleet Overview",
-        "All channels",
-        "0/3",
-    );
-    let (row_jtag, stat_jtag, dot_jtag) =
-        make_nav_row("network-wired-symbolic", "JTAG / SWD", "TAP & OpenOCD", "—");
+    // Grouped single-line precision navigation rows (Linear / Zed inspired)
+    let (row_overview, stat_overview, dot_overview) =
+        make_nav_row("view-grid-symbolic", "Overview", "0/3");
+    let (row_jtag, stat_jtag, dot_jtag) = make_nav_row("network-wired-symbolic", "JTAG / SWD", "—");
     let (row_cheetah, stat_cheetah, dot_cheetah) =
-        make_nav_row("media-flash-symbolic", "Cheetah SPI", "Sweep & Flash", "—");
+        make_nav_row("media-flash-symbolic", "Cheetah SPI", "—");
     let (row_renesas, stat_renesas, dot_renesas) =
-        make_nav_row("computer-symbolic", "Renesas Board", "E2 & SCIF", "—");
-    let (row_flash, stat_flash, dot_flash) = make_nav_row(
-        "drive-harddisk-solidstate-symbolic",
-        "Renesas Flasher",
-        "Erase · Write · CRC",
-        "",
-    );
-    let (row_lab, stat_lab, dot_lab) = make_nav_row(
-        "applications-science-symbolic",
-        "Bench Lab",
-        "Soak & Baseline",
-        "",
-    );
-    let (row_logs, stat_logs, dot_logs) = make_nav_row(
-        "utilities-terminal-symbolic",
-        "Logs & Setup",
-        "Rules & Export",
-        "0",
-    );
+        make_nav_row("computer-symbolic", "Renesas Board", "—");
+    let (row_flash, stat_flash, dot_flash) =
+        make_nav_row("drive-harddisk-solidstate-symbolic", "Flash Programmer", "");
+    let (row_lab, stat_lab, dot_lab) =
+        make_nav_row("applications-science-symbolic", "Bench Lab", "");
+    let (row_logs, stat_logs, dot_logs) =
+        make_nav_row("utilities-terminal-symbolic", "Logs & Setup", "0");
+
+    sidebar_list.append(&make_nav_section("WORKSPACE"));
+    sidebar_list.append(&row_overview);
+    sidebar_list.append(&make_nav_section("CHANNELS"));
+    sidebar_list.append(&row_jtag);
+    sidebar_list.append(&row_cheetah);
+    sidebar_list.append(&row_renesas);
+    sidebar_list.append(&make_nav_section("INSTRUMENTS"));
+    sidebar_list.append(&row_flash);
+    sidebar_list.append(&row_lab);
+    sidebar_list.append(&make_nav_section("SYSTEM"));
+    sidebar_list.append(&row_logs);
+    sidebar_list.select_row(Some(&row_overview));
 
     let nav_rows = [
         row_overview.clone(),
@@ -333,18 +883,31 @@ fn build_ui(app: &adw::Application) {
         row_lab.clone(),
         row_logs.clone(),
     ];
-    for row in &nav_rows {
-        sidebar_list.append(row);
-    }
-    sidebar_list.select_row(Some(&row_overview));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("SigProbe")
         .icon_name(APP_ID)
-        .default_width(1360)
-        .default_height(840)
+        .default_width(1380)
+        .default_height(860)
         .build();
+
+    let sync_window_theme = |w: &adw::ApplicationWindow, dark: bool| {
+        if dark {
+            w.remove_css_class("sigprobe-light");
+            w.add_css_class("sigprobe-dark");
+        } else {
+            w.remove_css_class("sigprobe-dark");
+            w.add_css_class("sigprobe-light");
+        }
+    };
+    sync_window_theme(&window, style_mgr.is_dark());
+    let win_theme_weak = window.downgrade();
+    style_mgr.connect_dark_notify(move |mgr| {
+        if let Some(w) = win_theme_weak.upgrade() {
+            sync_window_theme(&w, mgr.is_dark());
+        }
+    });
 
     let win_for_json = window.clone();
     let snap_for_json = Rc::clone(&latest_snap);
@@ -571,29 +1134,53 @@ fn build_ui(app: &adw::Application) {
     stack.add_named(logs_page.widget(), Some("logs"));
     stack.set_visible_child_name("overview");
 
+    // Current view breadcrumb in content header
+    let page_crumb = gtk4::Label::builder()
+        .label("Fleet Overview")
+        .xalign(0.0)
+        .margin_start(6)
+        .build();
+    page_crumb.add_css_class("page-crumb");
+
     let stack_nav = stack.clone();
+    let crumb_nav = page_crumb.clone();
+    let r_ov = row_overview.clone();
+    let r_jt = row_jtag.clone();
+    let r_ch = row_cheetah.clone();
+    let r_rn = row_renesas.clone();
+    let r_fl = row_flash.clone();
+    let r_lb = row_lab.clone();
+    let r_lg = row_logs.clone();
     sidebar_list.connect_row_selected(move |_, row_opt| {
         if let Some(row) = row_opt {
-            let name = match row.index() {
-                0 => "overview",
-                1 => "jtag",
-                2 => "cheetah",
-                3 => "renesas",
-                4 => "flash",
-                5 => "lab",
-                6 => "logs",
-                _ => "overview",
+            let (name, title) = if row == &r_ov {
+                ("overview", "Fleet Overview")
+            } else if row == &r_jt {
+                ("jtag", "JTAG / SWD")
+            } else if row == &r_ch {
+                ("cheetah", "Cheetah SPI")
+            } else if row == &r_rn {
+                ("renesas", "Renesas Board")
+            } else if row == &r_fl {
+                ("flash", "Flash Programmer")
+            } else if row == &r_lb {
+                ("lab", "Bench Lab")
+            } else if row == &r_lg {
+                ("logs", "Logs & Setup")
+            } else {
+                return;
             };
             stack_nav.set_visible_child_name(name);
+            crumb_nav.set_label(title);
         }
     });
 
     // Primary Menu
     let menu = gio::Menu::new();
     let theme_section = gio::Menu::new();
-    theme_section.append(Some("System Theme"), Some("win.theme-system"));
     theme_section.append(Some("Dark Theme"), Some("win.theme-dark"));
     theme_section.append(Some("Light Theme"), Some("win.theme-light"));
+    theme_section.append(Some("System Theme"), Some("win.theme-system"));
     menu.append_section(Some("Appearance"), &theme_section);
 
     let app_section = gio::Menu::new();
@@ -609,11 +1196,31 @@ fn build_ui(app: &adw::Application) {
         .tooltip_text("Main Menu")
         .build();
 
+    // Left-aligned brand lockup in sidebar header
+    let brand_box = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(8)
+        .margin_start(6)
+        .valign(gtk4::Align::Center)
+        .build();
+    let brand_icon = gtk4::Image::builder()
+        .icon_name(APP_ID)
+        .pixel_size(20)
+        .build();
+    let brand_lbl = gtk4::Label::builder().label("SigProbe").build();
+    brand_lbl.add_css_class("brand-title");
+    let brand_ver = gtk4::Label::builder()
+        .label(concat!("v", env!("CARGO_PKG_VERSION")))
+        .valign(gtk4::Align::Center)
+        .build();
+    brand_ver.add_css_class("brand-ver");
+    brand_box.append(&brand_icon);
+    brand_box.append(&brand_lbl);
+    brand_box.append(&brand_ver);
+
     let sidebar_header = adw::HeaderBar::new();
-    sidebar_header.set_title_widget(Some(&adw::WindowTitle::new(
-        "SigProbe",
-        "Hardware Workbench",
-    )));
+    sidebar_header.set_show_title(false);
+    sidebar_header.pack_start(&brand_box);
     sidebar_header.pack_end(&menu_btn);
 
     let sidebar_scroll = gtk4::ScrolledWindow::builder()
@@ -628,16 +1235,33 @@ fn build_ui(app: &adw::Application) {
         .child(&sidebar_toolbar)
         .build();
 
-    // Content Header Bar (clean, calm toolbar — subtle Probe button, not screaming orange!)
+    // Balanced Content Header Bar: View Crumb + Mode Selector on left, Actions on right
     let content_header = adw::HeaderBar::new();
-    content_header.set_title_widget(Some(&mode_dropdown));
+    content_header.set_show_title(false);
 
-    let probe_btn = gtk4::Button::builder()
+    let left_bar = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(10)
+        .valign(gtk4::Align::Center)
+        .build();
+    let crumb_sep = gtk4::Separator::new(gtk4::Orientation::Vertical);
+    crumb_sep.set_margin_top(6);
+    crumb_sep.set_margin_bottom(6);
+    left_bar.append(&page_crumb);
+    left_bar.append(&crumb_sep);
+    left_bar.append(&mode_dropdown);
+    content_header.pack_start(&left_bar);
+
+    let probe_content = adw::ButtonContent::builder()
         .icon_name("view-refresh-symbolic")
         .label("Probe")
+        .build();
+    let probe_btn = gtk4::Button::builder()
+        .child(&probe_content)
         .tooltip_text("Run active hardware probe (Ctrl+R)")
         .action_name("win.probe")
         .build();
+    probe_btn.add_css_class("btn-probe");
 
     let pause_btn = gtk4::ToggleButton::builder()
         .icon_name("media-playback-pause-symbolic")
@@ -664,12 +1288,15 @@ fn build_ui(app: &adw::Application) {
     content_header.pack_end(&pause_btn);
     content_header.pack_end(&export_btn);
 
-    // Bottom Live Status Bar
+    // Bottom Instrument Telemetry Status Bar
     let status_bar = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
-        .spacing(12)
+        .spacing(9)
         .build();
     status_bar.add_css_class("status-bar");
+    let status_dot = make_status_dot("dot-neutral");
+    let status_mode_badge = crate::views::make_badge("LIVE", "badge-neutral");
+    status_mode_badge.set_valign(gtk4::Align::Center);
     let status_left = gtk4::Label::builder()
         .label("Initializing hardware engine…")
         .xalign(0.0)
@@ -680,11 +1307,13 @@ fn build_ui(app: &adw::Application) {
     status_left.add_css_class("dim-label");
 
     let status_right = gtk4::Label::builder()
-        .label("Ctrl+R Probe · Ctrl+P Pause · Ctrl+1..7 Views")
+        .label("Ctrl+R Probe  ·  Ctrl+P Pause  ·  Ctrl+1–7 Views")
         .build();
     status_right.add_css_class("caption");
     status_right.add_css_class("dim-label");
 
+    status_bar.append(&status_dot);
+    status_bar.append(&status_mode_badge);
     status_bar.append(&status_left);
     status_bar.append(&status_right);
 
@@ -700,8 +1329,8 @@ fn build_ui(app: &adw::Application) {
     let split_view = adw::NavigationSplitView::builder()
         .sidebar(&sidebar_page)
         .content(&content_page)
-        .min_sidebar_width(235.0)
-        .max_sidebar_width(275.0)
+        .min_sidebar_width(218.0)
+        .max_sidebar_width(248.0)
         .build();
 
     toast_overlay.set_child(Some(&split_view));
@@ -800,8 +1429,18 @@ fn build_ui(app: &adw::Application) {
             set_dot_style(&dot_logs, "dot-neutral");
 
             let (fails, warns) = snap.total_faults();
+            if snap.mode.is_simulated() {
+                crate::views::set_badge_style(&status_mode_badge, "SIM", "badge-violet");
+                set_dot_style(&status_dot, "dot-info");
+            } else if connected > 0 {
+                crate::views::set_badge_style(&status_mode_badge, "LIVE", "badge-ok");
+                set_dot_style(&status_dot, "dot-ok");
+            } else {
+                crate::views::set_badge_style(&status_mode_badge, "LIVE", "badge-neutral");
+                set_dot_style(&status_dot, "dot-neutral");
+            }
             status_left.set_label(&format!(
-                "{}  ·  Connected {}/{}  ·  Health {}%  ·  {}F / {}W  ·  Poll {} ms",
+                "{}  │  Connected {}/{}  │  Health {}%  │  {}F / {}W  │  Poll {} ms",
                 snap.mode.label(),
                 connected,
                 snap.devices.len(),
@@ -965,39 +1604,52 @@ fn open_save_dialog(
     });
 }
 
+fn make_nav_section(title: &str) -> gtk4::ListBoxRow {
+    let lbl = gtk4::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .margin_start(10)
+        .margin_top(2)
+        .margin_bottom(2)
+        .build();
+    lbl.add_css_class("nav-section-label");
+    let row = gtk4::ListBoxRow::builder()
+        .child(&lbl)
+        .selectable(false)
+        .activatable(false)
+        .build();
+    row.add_css_class("nav-section-row");
+    row
+}
+
 fn make_nav_row(
     icon_name: &str,
     title: &str,
-    subtitle: &str,
     initial_stat: &str,
 ) -> (gtk4::ListBoxRow, gtk4::Label, gtk4::Box) {
     let hbox = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
-        .spacing(10)
+        .spacing(9)
         .margin_top(6)
         .margin_bottom(6)
-        .margin_start(6)
-        .margin_end(6)
+        .margin_start(10)
+        .margin_end(9)
         .build();
 
     let icon = gtk4::Image::builder()
         .icon_name(icon_name)
-        .pixel_size(16)
+        .pixel_size(15)
         .valign(gtk4::Align::Center)
         .build();
+    icon.add_css_class("nav-icon");
 
-    let vbox = gtk4::Box::builder()
-        .orientation(gtk4::Orientation::Vertical)
-        .spacing(1)
+    let t = gtk4::Label::builder()
+        .label(title)
+        .xalign(0.0)
         .hexpand(true)
+        .ellipsize(gtk4::pango::EllipsizeMode::End)
         .build();
-    let t = gtk4::Label::builder().label(title).xalign(0.0).build();
-    t.add_css_class("heading");
-    let s = gtk4::Label::builder().label(subtitle).xalign(0.0).build();
-    s.add_css_class("caption");
-    s.add_css_class("dim-label");
-    vbox.append(&t);
-    vbox.append(&s);
+    t.add_css_class("nav-label");
 
     let stat = gtk4::Label::builder()
         .label(initial_stat)
@@ -1009,7 +1661,7 @@ fn make_nav_row(
     let dot = make_status_dot("dot-neutral");
 
     hbox.append(&icon);
-    hbox.append(&vbox);
+    hbox.append(&t);
     hbox.append(&stat);
     hbox.append(&dot);
 

@@ -1,9 +1,11 @@
 use crate::app::WorkerCommand;
 use crate::views::{
-    clear_listbox, make_badge, make_metric_strip, make_plain_row, make_status_dot, set_badge_style,
-    set_dot_style, state_css, state_dot_css, target_accent, target_icon,
+    clear_listbox, make_badge, make_metric_strip, make_plain_row, make_section_header,
+    make_status_dot, set_badge_style, set_dot_style, set_value_tone, state_css, state_dot_css,
+    target_accent, target_icon, target_value_tone,
 };
 use crate::widgets::signal_chart::MiniSparkline;
+use gtk4::gdk;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -25,14 +27,16 @@ struct FleetCardWidgets {
     adapter_lbl: gtk4::Label,
     signal_lbl: gtk4::Label,
     sparkline: MiniSparkline,
-    metrics_lbl: gtk4::Label,
+    rail_val: gtk4::Label,
+    clock_val: gtk4::Label,
+    flaps_val: gtk4::Label,
     counts_lbl: gtk4::Label,
 }
 
 #[derive(Clone)]
 pub struct OverviewPage {
     root: gtk4::ScrolledWindow,
-    banner: adw::Banner,
+    notice_strip: gtk4::Box,
     kpi_health: gtk4::Label,
     kpi_connected: gtk4::Label,
     kpi_faults: gtk4::Label,
@@ -44,7 +48,9 @@ pub struct OverviewPage {
     fleet_fp: Rc<RefCell<String>>,
     host_row: adw::ActionRow,
     openocd_row: adw::ActionRow,
+    openocd_badge: gtk4::Label,
     groups_row: adw::ActionRow,
+    groups_badge: gtk4::Label,
     usb_list: gtk4::ListBox,
     usb_search_text: Rc<RefCell<String>>,
     show_root_hubs: Rc<Cell<bool>>,
@@ -64,28 +70,44 @@ impl OverviewPage {
     ) -> Self {
         let content = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(18)
-            .margin_top(18)
+            .spacing(16)
+            .margin_top(16)
             .margin_bottom(24)
-            .margin_start(22)
-            .margin_end(22)
+            .margin_start(20)
+            .margin_end(20)
             .build();
 
-        let banner = adw::Banner::builder()
-            .revealed(false)
-            .title("No physical JTAG, Cheetah SPI, or Renesas boards attached.")
-            .button_label("Try 6-Board Simulator")
+        // Sleek single-line recessed notice strip (replaces chunky AdwBanner)
+        let notice_strip = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(10)
+            .visible(false)
             .build();
+        notice_strip.add_css_class("notice-strip");
+        let notice_dot = make_status_dot("dot-info");
+        let notice_lbl = gtk4::Label::builder()
+            .label("No physical JTAG, Cheetah SPI, or Renesas boards attached on USB.")
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        notice_lbl.add_css_class("caption");
+        let demo_btn = gtk4::Button::builder()
+            .label("Launch 6-Board Simulator")
+            .build();
+        demo_btn.add_css_class("btn-probe");
         let demo_cb = Rc::clone(&on_launch_fleet_demo);
-        banner.connect_button_clicked(move |_| demo_cb());
+        demo_btn.connect_clicked(move |_| demo_cb());
+        notice_strip.append(&notice_dot);
+        notice_strip.append(&notice_lbl);
+        notice_strip.append(&demo_btn);
 
-        // Single sleek hairline-separated Fleet Metric Strip (replaces 5 heavy boxes)
+        // Unified 5-cell Telemetry Strip
         let (kpi_strip, kpi_vals) = make_metric_strip(&[
-            ("Fleet Health", "0%"),
-            ("Connected Hardware", "0 / 3"),
-            ("Checks", "0 fail · 0 warn"),
-            ("Disconnect Flaps", "0"),
-            ("Poll Latency", "—"),
+            ("FLEET HEALTH", "0%"),
+            ("CONNECTED", "0 / 3"),
+            ("CHECKS", "0 fail · 0 warn"),
+            ("FLAPS", "0"),
+            ("POLL LATENCY", "—"),
         ]);
         let kpi_health = kpi_vals[0].clone();
         let kpi_connected = kpi_vals[1].clone();
@@ -93,24 +115,14 @@ impl OverviewPage {
         let kpi_flaps = kpi_vals[3].clone();
         let kpi_poll = kpi_vals[4].clone();
 
-        // Connected Hardware Channels Header + FlowBox
-        let fleet_hdr = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Horizontal)
-            .spacing(8)
-            .build();
-        let fleet_title = gtk4::Label::builder()
-            .label("Hardware Channels")
-            .xalign(0.0)
-            .hexpand(true)
-            .build();
-        fleet_title.add_css_class("heading");
+        // Hardware Channels Section Header + FlowBox
         let fleet_count_lbl = gtk4::Label::builder()
             .label("1 JTAG · 1 Cheetah · 1 Renesas")
             .build();
         fleet_count_lbl.add_css_class("caption");
+        fleet_count_lbl.add_css_class("monospace");
         fleet_count_lbl.add_css_class("dim-label");
-        fleet_hdr.append(&fleet_title);
-        fleet_hdr.append(&fleet_count_lbl);
+        let fleet_hdr = make_section_header("HARDWARE CHANNELS", Some(&fleet_count_lbl));
 
         let fleet_flow = gtk4::FlowBox::builder()
             .homogeneous(true)
@@ -121,21 +133,36 @@ impl OverviewPage {
             .selection_mode(gtk4::SelectionMode::None)
             .build();
 
-        // Host Environment PreferencesGroup
-        let env_group = adw::PreferencesGroup::builder()
-            .title("Host Environment")
+        // Host Environment Section
+        let env_hdr = make_section_header("HOST ENVIRONMENT", None::<&gtk4::Widget>);
+        let env_list = gtk4::ListBox::builder()
+            .selection_mode(gtk4::SelectionMode::None)
             .build();
-        let host_row = make_plain_row("Host & Kernel", "");
-        let openocd_row = make_plain_row("OpenOCD Backend", "");
-        let groups_row = make_plain_row("Device Access Groups", "");
-        env_group.add(&host_row);
-        env_group.add(&openocd_row);
-        env_group.add(&groups_row);
+        env_list.add_css_class("boxed-list");
 
-        // USB Bus Inspector
+        let host_row = make_plain_row("Host & Kernel", "");
+        let host_badge = make_badge("LINUX", "badge-info");
+        host_badge.set_valign(gtk4::Align::Center);
+        host_row.add_suffix(&host_badge);
+
+        let openocd_row = make_plain_row("OpenOCD Backend", "");
+        let openocd_badge = make_badge("CHECKING", "badge-neutral");
+        openocd_badge.set_valign(gtk4::Align::Center);
+        openocd_row.add_suffix(&openocd_badge);
+
+        let groups_row = make_plain_row("Device Access Groups", "");
+        let groups_badge = make_badge("CHECKING", "badge-neutral");
+        groups_badge.set_valign(gtk4::Align::Center);
+        groups_row.add_suffix(&groups_badge);
+
+        env_list.append(&host_row);
+        env_list.append(&openocd_row);
+        env_list.append(&groups_row);
+
+        // USB Bus Inspector Section
         let show_root_hubs = Rc::new(Cell::new(false));
         let usb_search_text = Rc::new(RefCell::new(String::new()));
-        let last_usb_fp = Rc::new(RefCell::new(String::new()));
+        let last_usb_fp = Rc::new(RefCell::new("__init__".to_string()));
         let last_snap: Rc<RefCell<Option<BenchSnapshot>>> = Rc::new(RefCell::new(None));
 
         let usb_controls = gtk4::Box::builder()
@@ -145,7 +172,7 @@ impl OverviewPage {
             .build();
         let usb_search = gtk4::SearchEntry::builder()
             .placeholder_text("Filter VID:PID, driver, device…")
-            .width_chars(24)
+            .width_chars(26)
             .build();
         let hub_lbl = gtk4::Label::builder().label("Root hubs").build();
         hub_lbl.add_css_class("caption");
@@ -158,27 +185,23 @@ impl OverviewPage {
         usb_controls.append(&hub_lbl);
         usb_controls.append(&hub_switch);
 
-        let usb_group = adw::PreferencesGroup::builder()
-            .title("USB Bus Inspector")
-            .description("Enumerated from /sys/bus/usb/devices — click + on any custom fixture to map its VID:PID")
-            .header_suffix(&usb_controls)
-            .build();
-
+        let usb_hdr = make_section_header("USB BUS INSPECTOR (/sys/bus/usb)", Some(&usb_controls));
         let usb_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
         usb_list.add_css_class("boxed-list");
-        usb_group.add(&usb_list);
 
-        content.append(&banner);
+        content.append(&notice_strip);
         content.append(&kpi_strip);
         content.append(&fleet_hdr);
         content.append(&fleet_flow);
-        content.append(&env_group);
-        content.append(&usb_group);
+        content.append(&env_hdr);
+        content.append(&env_list);
+        content.append(&usb_hdr);
+        content.append(&usb_list);
 
         let clamp = adw::Clamp::builder()
-            .maximum_size(1540)
+            .maximum_size(1560)
             .tightening_threshold(1200)
             .child(&content)
             .build();
@@ -190,7 +213,7 @@ impl OverviewPage {
 
         let page = Self {
             root,
-            banner,
+            notice_strip,
             kpi_health,
             kpi_connected,
             kpi_faults,
@@ -202,7 +225,9 @@ impl OverviewPage {
             fleet_fp: Rc::new(RefCell::new(String::new())),
             host_row,
             openocd_row,
+            openocd_badge,
             groups_row,
+            groups_badge,
             usb_list,
             usb_search_text,
             show_root_hubs,
@@ -243,15 +268,56 @@ impl OverviewPage {
         let total = snap.devices.len();
         let (fails, warns) = snap.total_faults();
 
-        self.kpi_health
-            .set_label(&format!("{}%", snap.overall_health_pct()));
+        let health = snap.overall_health_pct();
+        let flaps = snap.total_flaps();
+
+        self.kpi_health.set_label(&format!("{health}%"));
+        set_value_tone(
+            &self.kpi_health,
+            if connected == 0 {
+                "val-muted"
+            } else if health >= 75 {
+                "val-ok"
+            } else if health >= 45 {
+                "val-warn"
+            } else {
+                "val-err"
+            },
+        );
+
         self.kpi_connected
             .set_label(&format!("{connected} / {total} active"));
+        set_value_tone(
+            &self.kpi_connected,
+            if connected > 0 {
+                "val-cyan"
+            } else {
+                "val-muted"
+            },
+        );
+
         self.kpi_faults
             .set_label(&format!("{fails} fail · {warns} warn"));
-        self.kpi_flaps.set_label(&snap.total_flaps().to_string());
+        set_value_tone(
+            &self.kpi_faults,
+            if fails > 0 {
+                "val-err"
+            } else if warns > 0 {
+                "val-warn"
+            } else {
+                "val-ok"
+            },
+        );
+
+        self.kpi_flaps.set_label(&flaps.to_string());
+        set_value_tone(
+            &self.kpi_flaps,
+            if flaps == 0 { "val-ok" } else { "val-warn" },
+        );
+
         self.kpi_poll
             .set_label(&format!("{} ms", snap.poll_duration_ms));
+        set_value_tone(&self.kpi_poll, "val-cyan");
 
         self.fleet_count_lbl.set_label(&format!(
             "{} JTAG · {} Cheetah · {} Renesas",
@@ -260,16 +326,20 @@ impl OverviewPage {
             snap.devices_of(TargetKind::Renesas).len(),
         ));
 
-        // Only reveal banner in Live mode when zero hardware is attached (keep Simulator clean!)
-        self.banner
-            .set_revealed(snap.mode == FaultProfile::LiveHardware && connected == 0);
+        self.notice_strip
+            .set_visible(snap.mode == FaultProfile::LiveHardware && connected == 0);
 
         self.sync_fleet_cards(snap);
 
         self.host_row
             .set_subtitle(&format!("{} — Linux {}", snap.hostname, snap.kernel));
-        self.openocd_row
-            .set_subtitle(snap.openocd_version.as_deref().unwrap_or("Not installed"));
+        if let Some(ver) = snap.openocd_version.as_deref() {
+            self.openocd_row.set_subtitle(ver);
+            set_badge_style(&self.openocd_badge, "READY", "badge-ok");
+        } else {
+            self.openocd_row.set_subtitle("Not installed");
+            set_badge_style(&self.openocd_badge, "MISSING", "badge-warn");
+        }
         self.groups_row.set_subtitle(&format!(
             "plugdev: {}  ·  dialout: {}",
             if snap.user_in_plugdev {
@@ -283,6 +353,13 @@ impl OverviewPage {
                 "not a member"
             }
         ));
+        if snap.user_in_plugdev && snap.user_in_dialout {
+            set_badge_style(&self.groups_badge, "READY", "badge-ok");
+        } else if !snap.user_in_dialout && snap.user_in_plugdev {
+            set_badge_style(&self.groups_badge, "ADD DIALOUT", "badge-warn");
+        } else {
+            set_badge_style(&self.groups_badge, "PERMISSIONS", "badge-warn");
+        }
 
         self.render_usb_list(snap);
         *self.last_snap.borrow_mut() = Some(snap.clone());
@@ -397,7 +474,6 @@ impl OverviewPage {
                 .valign(gtk4::Align::Center)
                 .build();
 
-            // Discreet "+" popover button for custom VID:PID mapping (no ugly text plastered on webcams!)
             if dev.matched_target.is_none() && !dev.is_root_hub {
                 let vid = dev.vid;
                 let pid = dev.pid;
@@ -466,6 +542,26 @@ impl OverviewPage {
     }
 }
 
+fn make_spec_cell(caption: &str) -> (gtk4::Box, gtk4::Label) {
+    let cell = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(1)
+        .hexpand(true)
+        .build();
+    let k = gtk4::Label::builder().label(caption).xalign(0.0).build();
+    k.add_css_class("spec-k");
+    let v = gtk4::Label::builder()
+        .label("—")
+        .xalign(0.0)
+        .ellipsize(gtk4::pango::EllipsizeMode::End)
+        .build();
+    v.add_css_class("spec-v");
+    v.add_css_class("numeric");
+    cell.append(&k);
+    cell.append(&v);
+    (cell, v)
+}
+
 fn build_fleet_card(
     snap: &TargetSnapshot,
     on_inspect: Rc<dyn Fn(TargetKind, usize)>,
@@ -474,9 +570,20 @@ fn build_fleet_card(
         .orientation(gtk4::Orientation::Vertical)
         .spacing(10)
         .build();
-    card.add_css_class("card");
-    card.add_css_class("sigprobe-card");
+    card.add_css_class("channel-card");
+    if let Some(ptr) = gdk::Cursor::from_name("pointer", None) {
+        card.set_cursor(Some(&ptr));
+    }
 
+    // Clicking anywhere on the card inspects that hardware slot
+    let click = gtk4::GestureClick::new();
+    let k_click = snap.kind;
+    let slot_click = snap.slot_index;
+    let cb_click = Rc::clone(&on_inspect);
+    click.connect_released(move |_, _, _, _| cb_click(k_click, slot_click));
+    card.add_controller(click);
+
+    // Row 1: Tightly aligned [dot] [icon] [Title / Adapter] ... [Signal %] [State]
     let header = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
         .spacing(8)
@@ -485,7 +592,7 @@ fn build_fleet_card(
     let dot = make_status_dot(state_dot_css(snap.state));
     let icon = gtk4::Image::builder()
         .icon_name(target_icon(snap.kind))
-        .pixel_size(16)
+        .pixel_size(15)
         .valign(gtk4::Align::Center)
         .build();
     icon.add_css_class("dim-label");
@@ -513,7 +620,10 @@ fn build_fleet_card(
     title_box.append(&title_lbl);
     title_box.append(&adapter_lbl);
 
-    let signal_lbl = gtk4::Label::builder().label("—").build();
+    let signal_lbl = gtk4::Label::builder()
+        .label("—")
+        .valign(gtk4::Align::Center)
+        .build();
     signal_lbl.add_css_class("title-4");
     signal_lbl.add_css_class("numeric");
     signal_lbl.add_css_class("monospace");
@@ -527,20 +637,30 @@ fn build_fleet_card(
     header.append(&signal_lbl);
     header.append(&state_badge);
 
-    // Sparkline only visible when device is connected/present (no dead flat 0% box!)
+    // Row 2: Recessed precision mini-oscilloscope (visible when device is present)
     let sparkline = MiniSparkline::new(target_accent(snap.kind));
     sparkline.widget().set_visible(snap.state.is_present());
 
-    let metrics_lbl = gtk4::Label::builder()
-        .label("Rail —  ·  Clock —  ·  Flaps 0")
-        .xalign(0.0)
-        .ellipsize(gtk4::pango::EllipsizeMode::End)
+    // Row 3: Hairline-divided 3-column tabular spec strip
+    let specs_box = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(10)
         .build();
-    metrics_lbl.add_css_class("caption");
-    metrics_lbl.add_css_class("monospace");
-    metrics_lbl.add_css_class("numeric");
-    metrics_lbl.add_css_class("dim-label");
+    specs_box.add_css_class("card-specs");
 
+    let (rail_cell, rail_val) = make_spec_cell("RAIL");
+    let sep1 = gtk4::Separator::new(gtk4::Orientation::Vertical);
+    let (clock_cell, clock_val) = make_spec_cell("CLOCK");
+    let sep2 = gtk4::Separator::new(gtk4::Orientation::Vertical);
+    let (flaps_cell, flaps_val) = make_spec_cell("FLAPS");
+
+    specs_box.append(&rail_cell);
+    specs_box.append(&sep1);
+    specs_box.append(&clock_cell);
+    specs_box.append(&sep2);
+    specs_box.append(&flaps_cell);
+
+    // Row 4: Check counts + subtle Inspect affordance
     let footer = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
         .spacing(8)
@@ -551,20 +671,18 @@ fn build_fleet_card(
         .hexpand(true)
         .build();
     counts_lbl.add_css_class("caption");
-    counts_lbl.add_css_class("dim-label");
+    counts_lbl.add_css_class("monospace");
 
-    let inspect_btn = gtk4::Button::builder().label("Inspect →").build();
-    inspect_btn.add_css_class("flat");
-    let k = snap.kind;
-    let slot = snap.slot_index;
-    inspect_btn.connect_clicked(move |_| on_inspect(k, slot));
+    let open_lbl = gtk4::Label::builder().label("Inspect ›").build();
+    open_lbl.add_css_class("caption");
+    open_lbl.add_css_class("dim-label");
 
     footer.append(&counts_lbl);
-    footer.append(&inspect_btn);
+    footer.append(&open_lbl);
 
     card.append(&header);
     card.append(sparkline.widget());
-    card.append(&metrics_lbl);
+    card.append(&specs_box);
     card.append(&footer);
 
     (
@@ -579,7 +697,9 @@ fn build_fleet_card(
             adapter_lbl,
             signal_lbl,
             sparkline,
-            metrics_lbl,
+            rail_val,
+            clock_val,
+            flaps_val,
             counts_lbl,
         },
     )
@@ -601,10 +721,12 @@ fn update_fleet_card(card: &FleetCardWidgets, snap: &TargetSnapshot) {
     if present {
         card.signal_lbl
             .set_label(&format!("{}%", snap.metrics.signal_strength_pct));
+        set_value_tone(&card.signal_lbl, target_value_tone(snap.kind));
         card.sparkline
             .update(&snap.history_signal, target_accent(snap.kind));
     } else {
         card.signal_lbl.set_label("—");
+        set_value_tone(&card.signal_lbl, "val-muted");
     }
 
     let rail = snap
@@ -612,6 +734,16 @@ fn update_fleet_card(card: &FleetCardWidgets, snap: &TargetSnapshot) {
         .vtarget_mv
         .map(|v| format!("{:.2} V", f64::from(v) / 1000.0))
         .unwrap_or_else(|| "—".into());
+    card.rail_val.set_label(&rail);
+    set_value_tone(
+        &card.rail_val,
+        if snap.metrics.vtarget_mv.is_some() {
+            "val-amber"
+        } else {
+            "val-muted"
+        },
+    );
+
     let clk = snap
         .metrics
         .max_stable_khz
@@ -623,12 +755,40 @@ fn update_fleet_card(card: &FleetCardWidgets, snap: &TargetSnapshot) {
             }
         })
         .unwrap_or_else(|| "—".into());
-    card.metrics_lbl.set_label(&format!(
-        "Rail {rail}  ·  Clock {clk}  ·  Flaps {}",
-        snap.metrics.disconnect_flaps
-    ));
+    card.clock_val.set_label(&clk);
+    set_value_tone(
+        &card.clock_val,
+        if snap.metrics.max_stable_khz.is_some() {
+            "val-cyan"
+        } else {
+            "val-muted"
+        },
+    );
+
+    card.flaps_val
+        .set_label(&snap.metrics.disconnect_flaps.to_string());
+    set_value_tone(
+        &card.flaps_val,
+        if snap.metrics.disconnect_flaps == 0 {
+            "val-muted"
+        } else {
+            "val-err"
+        },
+    );
 
     let (pass, warn, fail) = snap.count_by_severity();
     card.counts_lbl
         .set_label(&format!("{pass} pass · {warn} warn · {fail} fail"));
+    set_value_tone(
+        &card.counts_lbl,
+        if fail > 0 {
+            "val-err"
+        } else if warn > 0 {
+            "val-warn"
+        } else if pass > 0 {
+            "val-ok"
+        } else {
+            "val-muted"
+        },
+    );
 }

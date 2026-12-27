@@ -27,6 +27,7 @@ pub fn set_badge_style(lbl: &gtk4::Label, text: &str, css_class: &str) {
         "badge-warn",
         "badge-err",
         "badge-info",
+        "badge-violet",
         "badge-neutral",
     ] {
         lbl.remove_css_class(cls);
@@ -34,10 +35,44 @@ pub fn set_badge_style(lbl: &gtk4::Label, text: &str, css_class: &str) {
     lbl.add_css_class(css_class);
 }
 
+pub fn set_value_tone(lbl: &gtk4::Label, tone_class: &str) {
+    for cls in [
+        "val-ok",
+        "val-warn",
+        "val-err",
+        "val-cyan",
+        "val-emerald",
+        "val-violet",
+        "val-amber",
+        "val-muted",
+    ] {
+        lbl.remove_css_class(cls);
+    }
+    if !tone_class.is_empty() {
+        lbl.add_css_class(tone_class);
+    }
+}
+
+pub fn target_value_tone(kind: TargetKind) -> &'static str {
+    match kind {
+        TargetKind::Jtag => "val-cyan",
+        TargetKind::Cheetah => "val-emerald",
+        TargetKind::Renesas => "val-violet",
+    }
+}
+
+pub fn target_swatch_css(kind: TargetKind) -> &'static str {
+    match kind {
+        TargetKind::Jtag => "swatch-jtag",
+        TargetKind::Cheetah => "swatch-cheetah",
+        TargetKind::Renesas => "swatch-renesas",
+    }
+}
+
 pub fn make_status_dot(css_class: &str) -> gtk4::Box {
     let dot = gtk4::Box::builder()
-        .width_request(8)
-        .height_request(8)
+        .width_request(7)
+        .height_request(7)
         .valign(gtk4::Align::Center)
         .halign(gtk4::Align::Center)
         .build();
@@ -79,6 +114,16 @@ pub fn severity_css(sev: CheckSeverity) -> &'static str {
     }
 }
 
+pub fn severity_row_css(sev: CheckSeverity) -> &'static str {
+    match sev {
+        CheckSeverity::Pass => "sev-row-pass",
+        CheckSeverity::Info => "sev-row-info",
+        CheckSeverity::Warn => "sev-row-warn",
+        CheckSeverity::Fail => "sev-row-fail",
+        CheckSeverity::Skipped => "sev-row-neutral",
+    }
+}
+
 pub fn diff_css(verdict: DiffVerdict) -> &'static str {
     match verdict {
         DiffVerdict::Match => "badge-ok",
@@ -90,9 +135,9 @@ pub fn diff_css(verdict: DiffVerdict) -> &'static str {
 
 pub fn target_accent(kind: TargetKind) -> (f64, f64, f64) {
     match kind {
-        TargetKind::Jtag => (0.21, 0.52, 0.89),
-        TargetKind::Cheetah => (0.18, 0.76, 0.49),
-        TargetKind::Renesas => (0.58, 0.36, 0.84),
+        TargetKind::Jtag => (0.220, 0.741, 0.973), // Oscilloscope Cyan (#38bdf8)
+        TargetKind::Cheetah => (0.247, 0.725, 0.314), // Signal Green (#3fb950)
+        TargetKind::Renesas => (0.655, 0.545, 0.980), // Probe Violet (#a78bfa)
     }
 }
 
@@ -110,6 +155,41 @@ pub fn clear_listbox(list: &gtk4::ListBox) {
     }
 }
 
+/// Creates a crisp uppercase section header label with optional right-side accessory widget.
+pub fn make_section_header(title: &str, suffix: Option<&impl IsA<gtk4::Widget>>) -> gtk4::Box {
+    let hdr = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    let lbl = gtk4::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .valign(gtk4::Align::Center)
+        .build();
+    lbl.add_css_class("section-kicker");
+    hdr.append(&lbl);
+    if let Some(w) = suffix {
+        hdr.append(w);
+    }
+    hdr
+}
+
+/// Creates a clean stacked inspector field (micro uppercase label above full-width widget).
+/// Eliminates AdwComboRow right-side truncation for long probe/family names.
+pub fn make_stacked_field(label: &str, control: &impl IsA<gtk4::Widget>) -> gtk4::Box {
+    let box_ = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(4)
+        .hexpand(true)
+        .build();
+    let lbl = gtk4::Label::builder().label(label).xalign(0.0).build();
+    lbl.add_css_class("field-label");
+    box_.append(&lbl);
+    box_.append(control);
+    box_
+}
+
 /// Creates an `adw::ActionRow` with `use_markup(false)` applied BEFORE setting title/subtitle
 /// so dynamic strings containing `&`, `<`, or `>` never trigger Pango markup warnings.
 pub fn make_plain_row(title: &str, subtitle: &str) -> adw::ActionRow {
@@ -122,7 +202,7 @@ pub fn make_plain_row(title: &str, subtitle: &str) -> adw::ActionRow {
     row
 }
 
-/// Builds a sleek hairline-separated horizontal metric strip (no clunky nested boxes).
+/// Builds a compact hairline-separated horizontal telemetry strip.
 pub fn make_metric_strip(items: &[(&str, &str)]) -> (gtk4::Box, Vec<gtk4::Label>) {
     let strip = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
@@ -134,8 +214,8 @@ pub fn make_metric_strip(items: &[(&str, &str)]) -> (gtk4::Box, Vec<gtk4::Label>
     for (idx, (caption, initial)) in items.iter().enumerate() {
         if idx > 0 {
             let sep = gtk4::Separator::new(gtk4::Orientation::Vertical);
-            sep.set_margin_top(8);
-            sep.set_margin_bottom(8);
+            sep.set_margin_top(7);
+            sep.set_margin_bottom(7);
             strip.append(&sep);
         }
         let cell = gtk4::Box::builder()
@@ -146,8 +226,7 @@ pub fn make_metric_strip(items: &[(&str, &str)]) -> (gtk4::Box, Vec<gtk4::Label>
         cell.add_css_class("metric-cell");
 
         let cap = gtk4::Label::builder().label(*caption).xalign(0.0).build();
-        cap.add_css_class("caption");
-        cap.add_css_class("dim-label");
+        cap.add_css_class("metric-caption");
 
         let val = gtk4::Label::builder()
             .label(*initial)

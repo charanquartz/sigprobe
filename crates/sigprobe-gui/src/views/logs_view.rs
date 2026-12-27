@@ -1,5 +1,8 @@
 use crate::app::WorkerCommand;
-use crate::views::{clear_listbox, make_badge, make_plain_row, severity_css};
+use crate::views::{
+    clear_listbox, make_badge, make_plain_row, make_section_header, make_stacked_field,
+    severity_css, severity_row_css,
+};
 use gtk4::gdk;
 use gtk4::prelude::*;
 use libadwaita as adw;
@@ -42,50 +45,62 @@ impl LogsPage {
     ) -> Self {
         let content = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(18)
-            .margin_top(18)
+            .spacing(16)
+            .margin_top(16)
             .margin_bottom(24)
-            .margin_start(22)
-            .margin_end(22)
+            .margin_start(20)
+            .margin_end(20)
             .build();
 
-        // === TOP 2-COLUMN SECTION: Session & Exports (left) + Custom USB Rules (right) ===
+        // === TOP 2-COLUMN SECTION: Session & Reports (left) + Custom USB Rules (right) ===
         let top_cols = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .homogeneous(true)
-            .spacing(20)
+            .spacing(16)
             .build();
 
-        // Left: Session Settings & Exports (Native Libadwaita Rows!)
-        let session_group = adw::PreferencesGroup::builder()
-            .title("Session &amp; Reports")
+        // Left: Session Settings & Exports
+        let session_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(12)
             .build();
+        session_panel.add_css_class("panel-surface");
+        session_panel.append(&make_section_header(
+            "SESSION & REPORTS",
+            None::<&gtk4::Widget>,
+        ));
 
-        let poll_model = gtk4::StringList::new(&["500 ms", "1.0 s", "1.5 s", "3.0 s"]);
         let init_poll_idx = POLL_INTERVALS_MS
             .iter()
             .position(|&v| v == config_state.borrow().poll_interval_ms)
             .unwrap_or(2) as u32;
-        let poll_row = adw::ComboRow::builder()
-            .title("Hardware Poll Interval")
-            .subtitle("Background sysfs &amp; UART refresh cadence")
-            .model(&poll_model)
-            .selected(init_poll_idx)
-            .build();
+        let poll_dd = gtk4::DropDown::from_strings(&["500 ms", "1.0 s", "1.5 s", "3.0 s"]);
+        poll_dd.set_selected(init_poll_idx);
+        poll_dd.set_hexpand(true);
         let cfg_poll = Rc::clone(&config_state);
         let cb_poll = Rc::clone(&on_config_changed);
-        poll_row.connect_selected_notify(move |row| {
-            if let Some(&ms) = POLL_INTERVALS_MS.get(row.selected() as usize) {
+        poll_dd.connect_selected_notify(move |dd| {
+            if let Some(&ms) = POLL_INTERVALS_MS.get(dd.selected() as usize) {
                 let mut cfg = cfg_poll.borrow_mut();
                 cfg.poll_interval_ms = ms;
                 cb_poll(cfg.clone());
             }
         });
+        session_panel.append(&make_stacked_field(
+            "HARDWARE POLL INTERVAL (SYSFS & UART)",
+            &poll_dd,
+        ));
 
-        let export_row = make_plain_row(
-            "Export Bench Report",
-            "Save current multi-board telemetry and diagnostic checks",
-        );
+        let export_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(10)
+            .build();
+        let export_lbl = gtk4::Label::builder()
+            .label("Export Telemetry Report")
+            .xalign(0.0)
+            .hexpand(true)
+            .valign(gtk4::Align::Center)
+            .build();
         let export_linked = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .valign(gtk4::Align::Center)
@@ -100,12 +115,19 @@ impl LogsPage {
         export_linked.append(&md_btn);
         export_linked.append(&json_btn);
         export_linked.append(&csv_btn);
-        export_row.add_suffix(&export_linked);
+        export_row.append(&export_lbl);
+        export_row.append(&export_linked);
 
-        let reset_row = make_plain_row(
-            "Session Counters",
-            "Reset USB disconnect flap counters or clear log history",
-        );
+        let reset_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(10)
+            .build();
+        let reset_lbl = gtk4::Label::builder()
+            .label("Session Counters & Log")
+            .xalign(0.0)
+            .hexpand(true)
+            .valign(gtk4::Align::Center)
+            .build();
         let reset_linked = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .valign(gtk4::Align::Center)
@@ -120,45 +142,61 @@ impl LogsPage {
         });
         reset_linked.append(&reset_btn);
         reset_linked.append(&clear_btn);
-        reset_row.add_suffix(&reset_linked);
+        reset_row.append(&reset_lbl);
+        reset_row.append(&reset_linked);
 
-        session_group.add(&poll_row);
-        session_group.add(&export_row);
-        session_group.add(&reset_row);
+        session_panel.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+        session_panel.append(&export_row);
+        session_panel.append(&reset_row);
 
-        // Right: Custom USB VID:PID Rules (Clean native PreferencesGroup rows — no raw floating inputs!)
+        // Right: Custom USB VID:PID Rules
+        let rules_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(12)
+            .build();
+        rules_panel.add_css_class("panel-surface");
+
         let add_rule_btn = gtk4::Button::builder()
             .label("Add Rule")
             .valign(gtk4::Align::Center)
             .build();
+        add_rule_btn.add_css_class("btn-probe");
+        rules_panel.append(&make_section_header(
+            "CUSTOM USB VID:PID RULES",
+            Some(&add_rule_btn),
+        ));
 
-        let rules_group = adw::PreferencesGroup::builder()
-            .title("Custom USB VID:PID Rules")
-            .header_suffix(&add_rule_btn)
+        let vid_pid_entry = gtk4::Entry::builder()
+            .placeholder_text("045b:0232 or 1209:*")
+            .hexpand(true)
+            .build();
+        vid_pid_entry.add_css_class("monospace");
+
+        let target_dd = gtk4::DropDown::from_strings(&["JTAG / SWD", "Cheetah SPI", "Renesas"]);
+        target_dd.set_selected(2);
+        target_dd.set_hexpand(true);
+
+        let top_rule_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .homogeneous(true)
+            .spacing(10)
+            .build();
+        top_rule_row.append(&make_stacked_field("VID:PID HEX", &vid_pid_entry));
+        top_rule_row.append(&make_stacked_field("CLASSIFY AS", &target_dd));
+
+        let label_entry = gtk4::Entry::builder()
+            .placeholder_text("Optional bench fixture name (e.g. Lab-B R-Car)")
+            .hexpand(true)
             .build();
 
-        let vid_pid_row = adw::EntryRow::builder()
-            .title("VID:PID Hex (e.g. 045b:0232 or 1209:*)")
-            .build();
-        let target_model = gtk4::StringList::new(&["JTAG / SWD", "Cheetah SPI", "Renesas Board"]);
-        let target_row = adw::ComboRow::builder()
-            .title("Classify As")
-            .model(&target_model)
-            .selected(2)
-            .build();
-        let label_row = adw::EntryRow::builder()
-            .title("Fixture Label (optional)")
-            .build();
-
-        rules_group.add(&vid_pid_row);
-        rules_group.add(&target_row);
-        rules_group.add(&label_row);
+        rules_panel.append(&top_rule_row);
+        rules_panel.append(&make_stacked_field("FIXTURE LABEL", &label_entry));
 
         let tx_rule = cmd_tx.clone();
         let toast_rule = Rc::clone(&on_toast);
-        let vp_ref = vid_pid_row.clone();
-        let tr_ref = target_row.clone();
-        let lr_ref = label_row.clone();
+        let vp_ref = vid_pid_entry.clone();
+        let tr_ref = target_dd.clone();
+        let lr_ref = label_entry.clone();
         add_rule_btn.connect_clicked(move |_| {
             let raw = vp_ref.text().trim().to_string();
             let mut parts = raw.split(':');
@@ -209,24 +247,21 @@ impl LogsPage {
             toast_rule("Saved custom USB VID:PID rule");
         });
 
-        top_cols.append(&session_group);
-        top_cols.append(&rules_group);
+        top_cols.append(&session_panel);
+        top_cols.append(&rules_panel);
 
-        // Active custom rules list (only populated when user adds rules)
-        let active_rules_group = adw::PreferencesGroup::builder()
-            .title("Saved Custom Device Rules")
-            .build();
+        // Saved Custom Device Rules
+        let rules_hdr = make_section_header("SAVED CUSTOM DEVICE RULES", None::<&gtk4::Widget>);
         let rules_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
         rules_list.add_css_class("boxed-list");
-        active_rules_group.add(&rules_list);
 
-        // === Session Event Log ===
+        // Session Event Log
         let log_filter_mode = Rc::new(Cell::new(0u8));
         let log_search = Rc::new(RefCell::new(String::new()));
-        let last_log_fp = Rc::new(RefCell::new(String::new()));
-        let last_rules_fp = Rc::new(RefCell::new(String::new()));
+        let last_log_fp = Rc::new(RefCell::new("__init__".to_string()));
+        let last_rules_fp = Rc::new(RefCell::new("__init__".to_string()));
         let last_snap: Rc<RefCell<Option<BenchSnapshot>>> = Rc::new(RefCell::new(None));
 
         let log_controls = gtk4::Box::builder()
@@ -236,35 +271,46 @@ impl LogsPage {
             .build();
         let search_entry = gtk4::SearchEntry::builder()
             .placeholder_text("Search events…")
-            .width_chars(22)
+            .width_chars(24)
             .build();
         let filter_dd = gtk4::DropDown::from_strings(&["All", "Warn & Fail", "Pass & Info"]);
         log_controls.append(&search_entry);
         log_controls.append(&filter_dd);
 
-        let log_group = adw::PreferencesGroup::builder()
-            .title("Session Event Log")
-            .header_suffix(&log_controls)
-            .build();
-
+        let log_hdr = make_section_header("SESSION EVENT LOG", Some(&log_controls));
         let log_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
         log_list.add_css_class("boxed-list");
-        log_group.add(&log_list);
 
-        // === Linux udev Rules ===
-        let udev_btns = gtk4::Box::builder()
+        // Recessed Terminal Frame for Linux udev Rules
+        let udev_frame = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(0)
+            .build();
+        udev_frame.add_css_class("terminal-frame");
+
+        let udev_hdr = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .spacing(6)
+            .spacing(8)
+            .build();
+        udev_hdr.add_css_class("terminal-header");
+
+        let udev_title = gtk4::Label::builder()
+            .label("/etc/udev/rules.d/99-sigprobe.rules")
+            .xalign(0.0)
+            .hexpand(true)
             .valign(gtk4::Align::Center)
             .build();
+        udev_title.add_css_class("section-kicker");
+        udev_title.add_css_class("monospace");
 
-        let copy_cmd_btn = gtk4::Button::builder()
+        let copy_cmd_content = adw::ButtonContent::builder()
             .icon_name("utilities-terminal-symbolic")
             .label("Copy Install Cmd")
             .build();
-        copy_cmd_btn.add_css_class("flat");
+        let copy_cmd_btn = gtk4::Button::builder().child(&copy_cmd_content).build();
+        copy_cmd_btn.add_css_class("cmd-chip");
         let toast_cmd = Rc::clone(&on_toast);
         copy_cmd_btn.connect_clicked(move |_| {
             if let Some(display) = gdk::Display::default() {
@@ -273,11 +319,12 @@ impl LogsPage {
             }
         });
 
-        let copy_btn = gtk4::Button::builder()
+        let copy_rules_content = adw::ButtonContent::builder()
             .icon_name("edit-copy-symbolic")
             .label("Copy Rules")
             .build();
-        copy_btn.add_css_class("flat");
+        let copy_btn = gtk4::Button::builder().child(&copy_rules_content).build();
+        copy_btn.add_css_class("cmd-chip");
         let toast_udev = Rc::clone(&on_toast);
         copy_btn.connect_clicked(move |_| {
             if let Some(display) = gdk::Display::default() {
@@ -285,39 +332,43 @@ impl LogsPage {
                 toast_udev("Copied 99-sigprobe.rules to clipboard");
             }
         });
-        udev_btns.append(&copy_cmd_btn);
-        udev_btns.append(&copy_btn);
 
-        let udev_group = adw::PreferencesGroup::builder()
-            .title("Linux udev Rules (99-sigprobe.rules)")
-            .description("Install to /etc/udev/rules.d/99-sigprobe.rules for non-root USB &amp; serial access")
-            .header_suffix(&udev_btns)
-            .build();
+        udev_hdr.append(&udev_title);
+        udev_hdr.append(&copy_cmd_btn);
+        udev_hdr.append(&copy_btn);
 
         let udev_view = gtk4::TextView::builder()
             .editable(false)
             .monospace(true)
-            .top_margin(10)
-            .bottom_margin(10)
-            .left_margin(12)
-            .right_margin(12)
+            .top_margin(12)
+            .bottom_margin(12)
+            .left_margin(14)
+            .right_margin(14)
             .build();
         udev_view.buffer().set_text(UDEV_RULES_TEMPLATE);
         udev_view.add_css_class("console-view");
 
         let udev_scroll = gtk4::ScrolledWindow::builder()
-            .min_content_height(190)
+            .min_content_height(240)
             .child(&udev_view)
             .build();
-        udev_group.add(&udev_scroll);
+
+        udev_frame.append(&udev_hdr);
+        udev_frame.append(&udev_scroll);
 
         content.append(&top_cols);
-        content.append(&active_rules_group);
-        content.append(&log_group);
-        content.append(&udev_group);
+        content.append(&rules_hdr);
+        content.append(&rules_list);
+        content.append(&log_hdr);
+        content.append(&log_list);
+        content.append(&make_section_header(
+            "LINUX UDEV PERMISSIONS TEMPLATE",
+            None::<&gtk4::Widget>,
+        ));
+        content.append(&udev_frame);
 
         let clamp = adw::Clamp::builder()
-            .maximum_size(1540)
+            .maximum_size(1560)
             .tightening_threshold(1200)
             .child(&content)
             .build();
@@ -477,6 +528,7 @@ impl LogsPage {
                 &format!("{prefix}{}", entry.message),
                 &format!("{}{dev_suffix}", entry.timestamp.format("%H:%M:%S UTC")),
             );
+            row.add_css_class(severity_row_css(entry.level));
             let badge = make_badge(entry.level.label(), severity_css(entry.level));
             badge.set_valign(gtk4::Align::Center);
             row.add_suffix(&badge);
