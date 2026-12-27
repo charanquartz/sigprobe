@@ -1067,8 +1067,12 @@ fn build_ui(app: &adw::Application) {
         "Select live hardware or simulated multi-board / fault profile",
     ));
     let tx_mode = cmd_tx.clone();
+    let sf_mode = stat_flash.clone();
+    let df_mode = dot_flash.clone();
     mode_dropdown.connect_selected_notify(move |dd| {
         if let Some(&profile) = FaultProfile::ALL.get(dd.selected() as usize) {
+            sf_mode.set_label("");
+            set_dot_style(&df_mode, "dot-neutral");
             let _ = tx_mode.send(WorkerCommand::SetMode(profile));
         }
     });
@@ -1263,20 +1267,11 @@ fn build_ui(app: &adw::Application) {
         .build();
     probe_btn.add_css_class("btn-probe");
 
+    let paused_state = Rc::new(std::cell::Cell::new(false));
     let pause_btn = gtk4::ToggleButton::builder()
         .icon_name("media-playback-pause-symbolic")
         .tooltip_text("Pause / Resume polling (Ctrl+P)")
         .build();
-    let tx_pause = cmd_tx.clone();
-    pause_btn.connect_toggled(move |btn| {
-        let paused = btn.is_active();
-        btn.set_icon_name(if paused {
-            "media-playback-start-symbolic"
-        } else {
-            "media-playback-pause-symbolic"
-        });
-        let _ = tx_pause.send(WorkerCommand::SetPaused(paused));
-    });
 
     let export_btn = gtk4::Button::builder()
         .icon_name("document-save-symbolic")
@@ -1317,9 +1312,31 @@ fn build_ui(app: &adw::Application) {
     status_bar.append(&status_left);
     status_bar.append(&status_right);
 
+    let tx_pause = cmd_tx.clone();
+    let ps_toggle = Rc::clone(&paused_state);
+    let sd_pause = status_dot.clone();
+    let sb_pause = status_mode_badge.clone();
+    pause_btn.connect_toggled(move |btn| {
+        let paused = btn.is_active();
+        ps_toggle.set(paused);
+        btn.set_icon_name(if paused {
+            "media-playback-start-symbolic"
+        } else {
+            "media-playback-pause-symbolic"
+        });
+        if paused {
+            crate::views::set_badge_style(&sb_pause, "PAUSED", "badge-warn");
+            set_dot_style(&sd_pause, "dot-warn");
+        }
+        let _ = tx_pause.send(WorkerCommand::SetPaused(paused));
+    });
+
+    // Place ToastOverlay ONLY around the content stack so toasts float cleanly ABOVE the status bar
+    toast_overlay.set_child(Some(&stack));
+
     let content_toolbar = adw::ToolbarView::new();
     content_toolbar.add_top_bar(&content_header);
-    content_toolbar.set_content(Some(&stack));
+    content_toolbar.set_content(Some(&toast_overlay));
     content_toolbar.add_bottom_bar(&status_bar);
     let content_page = adw::NavigationPage::builder()
         .title("Diagnostics")
@@ -1329,12 +1346,11 @@ fn build_ui(app: &adw::Application) {
     let split_view = adw::NavigationSplitView::builder()
         .sidebar(&sidebar_page)
         .content(&content_page)
-        .min_sidebar_width(218.0)
+        .min_sidebar_width(226.0)
         .max_sidebar_width(248.0)
         .build();
 
-    toast_overlay.set_child(Some(&split_view));
-    window.set_content(Some(&toast_overlay));
+    window.set_content(Some(&split_view));
 
     register_window_actions(
         &window,
@@ -1429,7 +1445,10 @@ fn build_ui(app: &adw::Application) {
             set_dot_style(&dot_logs, "dot-neutral");
 
             let (fails, warns) = snap.total_faults();
-            if snap.mode.is_simulated() {
+            if paused_state.get() && !snap.soak.running {
+                crate::views::set_badge_style(&status_mode_badge, "PAUSED", "badge-warn");
+                set_dot_style(&status_dot, "dot-warn");
+            } else if snap.mode.is_simulated() {
                 crate::views::set_badge_style(&status_mode_badge, "SIM", "badge-violet");
                 set_dot_style(&status_dot, "dot-info");
             } else if connected > 0 {

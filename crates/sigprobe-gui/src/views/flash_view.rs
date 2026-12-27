@@ -41,6 +41,7 @@ pub struct FlashPage {
     metric_matched: gtk4::Label,
     metric_speed: gtk4::Label,
     inspector_stack: gtk4::Stack,
+    log_view: gtk4::TextView,
     log_buffer: gtk4::TextBuffer,
     hex_buffer: gtk4::TextBuffer,
     action_widgets: Vec<gtk4::Widget>,
@@ -72,8 +73,8 @@ impl FlashPage {
         // =====================================================================
         let left_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(12)
-            .width_request(410)
+            .spacing(10)
+            .width_request(376)
             .build();
 
         // --- Panel 1: Target & Memory Map ---
@@ -407,10 +408,16 @@ impl FlashPage {
             .build();
         switcher.add_css_class("sigprobe-tabs");
         let insp_spacer = gtk4::Box::builder().hexpand(true).build();
+        let copy_hex_btn = gtk4::Button::builder()
+            .label("Copy Hex")
+            .visible(false)
+            .build();
+        copy_hex_btn.add_css_class("flat");
         let clear_log_btn = gtk4::Button::builder().label("Clear Log").build();
         clear_log_btn.add_css_class("flat");
         inspector_hdr.append(&switcher);
         inspector_hdr.append(&insp_spacer);
+        inspector_hdr.append(&copy_hex_btn);
         inspector_hdr.append(&clear_log_btn);
 
         let log_view = gtk4::TextView::builder()
@@ -424,9 +431,37 @@ impl FlashPage {
             .build();
         log_view.add_css_class("console-view");
         let log_buffer = log_view.buffer();
-        log_buffer.set_text("Flasher ready. Switch header mode to 'Sim: 6-Board Lab Fleet' to test full Erase -> Write -> Verify -> Readback in virtual Renesas flash.\n");
+        let log_tags = log_buffer.tag_table();
+        log_tags.add(
+            &gtk4::TextTag::builder()
+                .name("ts")
+                .foreground("#6e7b8e")
+                .build(),
+        );
+        log_tags.add(
+            &gtk4::TextTag::builder()
+                .name("ok")
+                .foreground("#3fb950")
+                .weight(700)
+                .build(),
+        );
+        log_tags.add(
+            &gtk4::TextTag::builder()
+                .name("err")
+                .foreground("#ff7b72")
+                .weight(700)
+                .build(),
+        );
+        log_tags.add(
+            &gtk4::TextTag::builder()
+                .name("heading")
+                .foreground("#79c0ff")
+                .weight(600)
+                .build(),
+        );
+        log_buffer.set_text("Flasher ready. Switch header mode to 'Sim: 6-Board Lab Fleet' to test full Erase -> Write -> Verify -> Readback in virtual Renesas flash.\n\n");
         let log_scroll = gtk4::ScrolledWindow::builder()
-            .min_content_height(360)
+            .min_content_height(320)
             .vexpand(true)
             .child(&log_view)
             .build();
@@ -443,7 +478,7 @@ impl FlashPage {
         let hex_buffer = hex_view.buffer();
         hex_buffer.set_text("Inspect a firmware image or run Readback to view 16-byte aligned Hex + ASCII memory rows.\n");
         let hex_scroll = gtk4::ScrolledWindow::builder()
-            .min_content_height(360)
+            .min_content_height(320)
             .vexpand(true)
             .child(&hex_view)
             .build();
@@ -451,8 +486,28 @@ impl FlashPage {
         inspector_stack.add_titled(&log_scroll, Some("log"), "Verification Log");
         inspector_stack.add_titled(&hex_scroll, Some("hex"), "Hex & ASCII Preview");
 
+        let clr_ref = clear_log_btn.clone();
+        let cpy_ref = copy_hex_btn.clone();
+        inspector_stack.connect_visible_child_name_notify(move |st| {
+            let is_hex = st.visible_child_name().as_deref() == Some("hex");
+            clr_ref.set_visible(!is_hex);
+            cpy_ref.set_visible(is_hex);
+        });
+
         let lb_clr = log_buffer.clone();
         clear_log_btn.connect_clicked(move |_| lb_clr.set_text(""));
+
+        let hb_copy = hex_buffer.clone();
+        let toast_hex = Rc::clone(&on_toast);
+        copy_hex_btn.connect_clicked(move |_| {
+            let text = hb_copy
+                .text(&hb_copy.start_iter(), &hb_copy.end_iter(), false)
+                .to_string();
+            if let Some(d) = gdk::Display::default() {
+                d.clipboard().set_text(&text);
+                toast_hex("Copied Hex & ASCII preview");
+            }
+        });
 
         inspector_frame.append(&inspector_hdr);
         inspector_frame.append(&inspector_stack);
@@ -506,6 +561,7 @@ impl FlashPage {
             metric_matched,
             metric_speed,
             inspector_stack,
+            log_view,
             log_buffer,
             hex_buffer,
             action_widgets,
@@ -834,26 +890,42 @@ impl FlashPage {
         }
 
         let ts = res.completed_at.format("%H:%M:%S");
-        let st = if res.ok { "PASS" } else { "FAIL" };
-        let mut entry = format!("[{ts} | {st}] {}\n{}\n", res.op.label(), res.summary);
+        let mut body = format!("{}\n", res.summary);
         for step in &res.steps {
-            entry.push_str(&format!("  • {step}\n"));
+            body.push_str(&format!("  • {step}\n"));
         }
         if let Some(diff) = &res.verify_diff {
-            entry.push_str(&format!(
+            body.push_str(&format!(
                 "  Verify: {}/{} B matched | Exp 0x{:08X} vs Target 0x{:08X}\n",
                 diff.matched_bytes, diff.total_bytes, diff.expected_crc32, diff.actual_crc32
             ));
         }
         if !res.raw_log.trim().is_empty() {
-            entry.push_str(&format!(
+            body.push_str(&format!(
                 "  --- OpenOCD / Engine ---\n  {}\n",
                 res.raw_log.trim()
             ));
         }
-        entry.push('\n');
+        body.push('\n');
+
         let mut end = self.log_buffer.end_iter();
-        self.log_buffer.insert(&mut end, &entry);
+        self.log_buffer
+            .insert_with_tags_by_name(&mut end, &format!("[{ts}] "), &["ts"]);
+        self.log_buffer.insert_with_tags_by_name(
+            &mut end,
+            if res.ok { "PASS " } else { "FAIL " },
+            &[if res.ok { "ok" } else { "err" }],
+        );
+        self.log_buffer.insert_with_tags_by_name(
+            &mut end,
+            &format!("{}\n", res.op.label()),
+            &["heading"],
+        );
+        self.log_buffer.insert(&mut end, &body);
+
+        let mark = self.log_buffer.create_mark(None, &end, false);
+        self.log_view.scroll_to_mark(&mark, 0.0, false, 0.0, 1.0);
+        self.log_buffer.delete_mark(&mark);
     }
 }
 

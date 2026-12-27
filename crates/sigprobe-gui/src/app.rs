@@ -190,6 +190,8 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             None,
                             format!("OpenOCD TCL `{cmd}` -> {}", if ok { "OK" } else { "ERR" }),
                         );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Jtag,
                             heading: format!("OpenOCD: {cmd}"),
@@ -214,6 +216,8 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             None,
                             format!("SPI Xfer `{hex}` -> {}", if ok { "OK" } else { "ERR" }),
                         );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Cheetah,
                             heading: format!("SPI Transfer (Slot #{})", slot + 1),
@@ -239,6 +243,8 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             None,
                             format!("SPI Loopback: {output}"),
                         );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Cheetah,
                             heading: "SPI MOSI↔MISO Loopback (64 B PRBS)".into(),
@@ -259,6 +265,18 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                                 Ok(o) => (true, o),
                                 Err(e) => (false, e),
                             };
+                        monitor.push_log(
+                            if ok {
+                                CheckSeverity::Info
+                            } else {
+                                CheckSeverity::Warn
+                            },
+                            Some(TargetKind::Renesas),
+                            None,
+                            format!("SCIF `{cmd}` -> {}", if ok { "OK" } else { "ERR" }),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Renesas,
                             heading: format!("SCIF Console: {cmd}"),
@@ -287,6 +305,21 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             }
                             Err(e) => (false, e),
                         };
+                        monitor.push_log(
+                            if ok {
+                                CheckSeverity::Info
+                            } else {
+                                CheckSeverity::Warn
+                            },
+                            Some(TargetKind::Renesas),
+                            None,
+                            format!(
+                                "SCIF Auto-Baud -> {}",
+                                if ok { "detected" } else { "failed" }
+                            ),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Renesas,
                             heading: "SCIF Auto-Baud Scan".into(),
@@ -311,6 +344,18 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             Ok(r) => (r.passed, r.summary),
                             Err(e) => (false, e),
                         };
+                        monitor.push_log(
+                            if ok {
+                                CheckSeverity::Pass
+                            } else {
+                                CheckSeverity::Fail
+                            },
+                            Some(TargetKind::Renesas),
+                            None,
+                            format!("SCIF Loopback: {output}"),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Renesas,
                             heading: "SCIF TX↔RX Loopback (64 B)".into(),
@@ -329,6 +374,18 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             Ok(o) => (true, o),
                             Err(e) => (false, e),
                         };
+                        monitor.push_log(
+                            if ok {
+                                CheckSeverity::Info
+                            } else {
+                                CheckSeverity::Warn
+                            },
+                            Some(TargetKind::Renesas),
+                            None,
+                            format!("SCIF Modem RTS={} DTR={}", u8::from(rts), u8::from(dtr)),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Renesas,
                             heading: "Modem Control (RTS/DTR)".into(),
@@ -347,6 +404,18 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             Ok(o) => (true, o),
                             Err(e) => (false, e),
                         };
+                        monitor.push_log(
+                            if ok {
+                                CheckSeverity::Info
+                            } else {
+                                CheckSeverity::Warn
+                            },
+                            Some(TargetKind::Renesas),
+                            None,
+                            format!("SCIF BREAK -> {}", if ok { "sent" } else { "failed" }),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::ToolOutput {
                             target: TargetKind::Renesas,
                             heading: "SCIF BREAK Pulse".into(),
@@ -385,6 +454,8 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                             devs.get(slot).map(|d| d.device_id.clone()),
                             format!("Flash {}: {}", op.label(), result.summary),
                         );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::FlashResult(Box::new(result)));
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
