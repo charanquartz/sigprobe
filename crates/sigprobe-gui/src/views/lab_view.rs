@@ -1,9 +1,14 @@
 use crate::app::WorkerCommand;
-use crate::views::{clear_listbox, diff_css, make_badge, make_plain_row, set_badge_style};
+use crate::views::{
+    clear_listbox, diff_css, make_badge, make_plain_row, make_section_header, make_stacked_field,
+    set_badge_style,
+};
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use sigprobe_core::baseline::{BaselineDiffReport, GoldenBaseline, compare_against_baseline};
+use sigprobe_core::baseline::{
+    BaselineDiffReport, DiffVerdict, GoldenBaseline, compare_against_baseline,
+};
 use sigprobe_core::model::BenchSnapshot;
 use sigprobe_core::report::export_baseline_diff_markdown;
 use std::cell::RefCell;
@@ -44,11 +49,11 @@ impl LabPage {
         let outer = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .homogeneous(true)
-            .spacing(20)
-            .margin_top(18)
+            .spacing(18)
+            .margin_top(16)
             .margin_bottom(24)
-            .margin_start(22)
-            .margin_end(22)
+            .margin_start(20)
+            .margin_end(20)
             .build();
 
         // =====================================================================
@@ -56,8 +61,14 @@ impl LabPage {
         // =====================================================================
         let left_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(16)
+            .spacing(12)
             .build();
+
+        let soak_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(12)
+            .build();
+        soak_panel.add_css_class("panel-surface");
 
         let soak_hdr_btns = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
@@ -73,28 +84,37 @@ impl LabPage {
         soak_hdr_btns.append(&soak_start_btn);
         soak_hdr_btns.append(&soak_stop_btn);
 
-        let soak_cfg_group = adw::PreferencesGroup::builder()
-            .title("Multi-Device Soak Runner")
-            .description("Measure signal stability, p95 latency, and drop-out flaps across every attached board")
-            .header_suffix(&soak_hdr_btns)
-            .build();
+        soak_panel.append(&make_section_header(
+            "MULTI-DEVICE SOAK RUNNER",
+            Some(&soak_hdr_btns),
+        ));
 
-        let cycles_model = gtk4::StringList::new(&[
+        let cycles_dd = gtk4::DropDown::from_strings(&[
             "10 cycles",
             "25 cycles",
             "50 cycles",
             "100 cycles",
             "Continuous (until stopped)",
         ]);
-        let cycles_row = adw::ComboRow::builder()
-            .title("Cycle Target")
-            .model(&cycles_model)
-            .selected(0)
+        cycles_dd.set_hexpand(true);
+        soak_panel.append(&make_stacked_field("CYCLE TARGET", &cycles_dd));
+
+        let soak_progress = gtk4::ProgressBar::builder().build();
+        let soak_status_lbl = gtk4::Label::builder()
+            .label(
+                "Idle — click Start Soak to measure signal stability, p95 latency, and drop-out flaps across every attached board.",
+            )
+            .xalign(0.0)
+            .wrap(true)
             .build();
-        soak_cfg_group.add(&cycles_row);
+        soak_status_lbl.add_css_class("caption");
+        soak_status_lbl.add_css_class("dim-label");
+
+        soak_panel.append(&soak_progress);
+        soak_panel.append(&soak_status_lbl);
 
         let tx_start = cmd_tx.clone();
-        let cr_ref = cycles_row.clone();
+        let cr_ref = cycles_dd.clone();
         let toast_start = Rc::clone(&on_toast);
         soak_start_btn.connect_clicked(move |_| {
             let cycles = SOAK_CYCLE_PRESETS
@@ -116,61 +136,44 @@ impl LabPage {
             toast_stop("Soak stopped");
         });
 
-        let soak_prog_card = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Vertical)
-            .spacing(8)
-            .build();
-        soak_prog_card.add_css_class("card");
-        soak_prog_card.add_css_class("sigprobe-card");
-
-        let soak_progress = gtk4::ProgressBar::builder().build();
-        let soak_status_lbl = gtk4::Label::builder()
-            .label(
-                "Idle — click Start Soak to run stability stress test across all active channels",
-            )
-            .xalign(0.0)
-            .wrap(true)
-            .build();
-        soak_status_lbl.add_css_class("caption");
-        soak_status_lbl.add_css_class("dim-label");
-        soak_prog_card.append(&soak_progress);
-        soak_prog_card.append(&soak_status_lbl);
-
-        let soak_results_group = adw::PreferencesGroup::builder()
-            .title("Channel Stability Metrics")
-            .build();
         let soak_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
         soak_list.add_css_class("boxed-list");
-        soak_results_group.add(&soak_list);
 
-        left_col.append(&soak_cfg_group);
-        left_col.append(&soak_prog_card);
-        left_col.append(&soak_results_group);
+        left_col.append(&soak_panel);
+        left_col.append(&make_section_header(
+            "CHANNEL STABILITY METRICS",
+            None::<&gtk4::Widget>,
+        ));
+        left_col.append(&soak_list);
 
         // =====================================================================
         // RIGHT COLUMN: Golden Baseline & Regression Diff
         // =====================================================================
         let right_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(16)
+            .spacing(12)
             .build();
+
+        let base_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(12)
+            .build();
+        base_panel.add_css_class("panel-surface");
 
         let baseline_badge = make_badge("NO BASELINE", "badge-neutral");
         baseline_badge.set_valign(gtk4::Align::Center);
+        base_panel.append(&make_section_header(
+            "GOLDEN BASELINE & REGRESSION DIFF",
+            Some(&baseline_badge),
+        ));
 
-        let base_cfg_group = adw::PreferencesGroup::builder()
-            .title("Golden Baseline &amp; Regression Diff")
-            .description("Capture a known-good bench snapshot and detect signal drops, rail drift, or TAP/UART regressions")
-            .header_suffix(&baseline_badge)
-            .build();
-
-        let name_row = adw::EntryRow::builder()
-            .title("Baseline Name")
+        let name_entry = gtk4::Entry::builder()
             .text("Lab Golden")
+            .hexpand(true)
             .build();
-        base_cfg_group.add(&name_row);
+        base_panel.append(&make_stacked_field("BASELINE NAME", &name_entry));
 
         let base_actions = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
@@ -178,13 +181,14 @@ impl LabPage {
             .build();
 
         let capture_btn = gtk4::Button::builder().label("Capture Baseline").build();
+        capture_btn.add_css_class("btn-probe");
         let linked_io = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .build();
         linked_io.add_css_class("linked");
-        let save_btn = gtk4::Button::builder().label("Save JSON…").build();
-        let load_btn = gtk4::Button::builder().label("Load JSON…").build();
-        let export_diff_btn = gtk4::Button::builder().label("Export Diff MD…").build();
+        let save_btn = gtk4::Button::builder().label("Save…").build();
+        let load_btn = gtk4::Button::builder().label("Load…").build();
+        let export_diff_btn = gtk4::Button::builder().label("Export MD…").build();
         linked_io.append(&save_btn);
         linked_io.append(&load_btn);
         linked_io.append(&export_diff_btn);
@@ -193,16 +197,16 @@ impl LabPage {
         base_actions.append(&linked_io);
 
         let baseline_meta_lbl = gtk4::Label::builder()
-            .label("No baseline active — click Capture Baseline to lock current board readings as reference.")
+            .label("No baseline active — capture a known-good snapshot to detect signal drops, rail drift, or TAP/UART regressions.")
             .xalign(0.0)
             .wrap(true)
             .build();
         baseline_meta_lbl.add_css_class("caption");
         baseline_meta_lbl.add_css_class("dim-label");
 
-        let diff_group = adw::PreferencesGroup::builder()
-            .title("Live Comparison")
-            .build();
+        base_panel.append(&base_actions);
+        base_panel.append(&baseline_meta_lbl);
+
         let diff_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
@@ -212,18 +216,19 @@ impl LabPage {
             "Capture a baseline from Live Hardware or Simulator to compare every connected device in real time.",
         );
         diff_list.append(&init_diff);
-        diff_group.add(&diff_list);
 
-        right_col.append(&base_cfg_group);
-        right_col.append(&base_actions);
-        right_col.append(&baseline_meta_lbl);
-        right_col.append(&diff_group);
+        right_col.append(&base_panel);
+        right_col.append(&make_section_header(
+            "LIVE COMPARISON",
+            None::<&gtk4::Widget>,
+        ));
+        right_col.append(&diff_list);
 
         outer.append(&left_col);
         outer.append(&right_col);
 
         let clamp = adw::Clamp::builder()
-            .maximum_size(1540)
+            .maximum_size(1560)
             .tightening_threshold(1200)
             .child(&outer)
             .build();
@@ -245,7 +250,7 @@ impl LabPage {
             soak_start_btn,
             soak_stop_btn,
             soak_list,
-            last_soak_fp: Rc::new(RefCell::new(String::new())),
+            last_soak_fp: Rc::new(RefCell::new("__init__".to_string())),
             baseline_state,
             baseline_badge,
             baseline_meta_lbl,
@@ -256,7 +261,7 @@ impl LabPage {
         };
 
         let p_cap = page.clone();
-        let nr_ref = name_row.clone();
+        let nr_ref = name_entry.clone();
         let toast_cap = Rc::clone(&on_toast);
         capture_btn.connect_clicked(move |_| {
             let snap_opt = p_cap.latest_snap.borrow().clone();
@@ -401,16 +406,24 @@ impl LabPage {
 
         clear_listbox(&self.soak_list);
         if s.devices.is_empty() {
-            // Show current bench channels ready for soak instead of a hollow empty box
             for dev in &snap.devices {
                 let row = make_plain_row(
                     &format!("{} [{}]", dev.display_label(), dev.kind.short_name()),
                     &format!(
-                        "{} · Current signal {}% · Ready for soak",
+                        "{} · Signal {}% · Ready for soak",
                         dev.adapter_name, dev.metrics.signal_strength_pct
                     ),
                 );
-                let badge = make_badge("READY", "badge-neutral");
+                row.add_css_class(if dev.state.is_present() {
+                    "sev-row-pass"
+                } else {
+                    "sev-row-neutral"
+                });
+                let badge = if dev.state.is_present() {
+                    make_badge("ONLINE", "badge-ok")
+                } else {
+                    make_badge("IDLE", "badge-neutral")
+                };
                 badge.set_valign(gtk4::Align::Center);
                 row.add_suffix(&badge);
                 self.soak_list.append(&row);
@@ -422,7 +435,7 @@ impl LabPage {
             let row = make_plain_row(
                 &format!("{} [{}]", d.label, d.kind.short_name()),
                 &format!(
-                    "Pass {} · Degr {} · Fail {}  |  Min/Avg/Max {}% / {:.1}% / {}%  |  p95 {:.1} ms  |  Flaps {}",
+                    "Pass {} · Degr {} · Fail {}  │  Min/Avg/Max {}% / {:.1}% / {}%  │  p95 {:.1} ms  │  Flaps {}",
                     d.pass_cycles,
                     d.degraded_cycles,
                     d.fail_cycles,
@@ -433,13 +446,14 @@ impl LabPage {
                     d.max_flaps
                 ),
             );
-            let css = if d.fail_cycles > 0 {
-                "badge-err"
+            let (css, row_sev) = if d.fail_cycles > 0 {
+                ("badge-err", "sev-row-fail")
             } else if d.degraded_cycles > 0 {
-                "badge-warn"
+                ("badge-warn", "sev-row-warn")
             } else {
-                "badge-ok"
+                ("badge-ok", "sev-row-pass")
             };
+            row.add_css_class(row_sev);
             let badge = make_badge(&format!("{:.0}% avg", d.avg_signal), css);
             badge.set_valign(gtk4::Align::Center);
             row.add_suffix(&badge);
@@ -518,6 +532,11 @@ impl LabPage {
                 ),
             );
             row.set_subtitle_lines(3);
+            row.add_css_class(match e.verdict {
+                DiffVerdict::Match => "sev-row-pass",
+                DiffVerdict::Improved | DiffVerdict::Added => "sev-row-info",
+                DiffVerdict::Regressed | DiffVerdict::Missing => "sev-row-fail",
+            });
             let badge = make_badge(e.verdict.label(), diff_css(e.verdict));
             badge.set_valign(gtk4::Align::Center);
             row.add_suffix(&badge);

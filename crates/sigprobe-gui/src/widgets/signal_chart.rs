@@ -16,25 +16,25 @@ struct ChartPalette {
 fn palette_for_theme() -> ChartPalette {
     if adw::StyleManager::default().is_dark() {
         ChartPalette {
-            bg: (0.110, 0.118, 0.135),
-            border: (1.0, 1.0, 1.0, 0.11),
-            grid: (1.0, 1.0, 1.0, 0.075),
-            fg: (0.94, 0.95, 0.97, 0.96),
-            muted: (0.68, 0.72, 0.78, 0.80),
+            bg: (0.035, 0.043, 0.059),          // Recessed #090b0f
+            border: (0.137, 0.165, 0.212, 1.0), // Crisp hairline #232a36
+            grid: (0.200, 0.245, 0.320, 0.34),
+            fg: (0.902, 0.929, 0.953, 0.95),
+            muted: (0.545, 0.592, 0.659, 0.85),
         }
     } else {
         ChartPalette {
-            bg: (0.975, 0.980, 0.988),
-            border: (0.0, 0.0, 0.0, 0.12),
-            grid: (0.0, 0.0, 0.0, 0.08),
-            fg: (0.12, 0.14, 0.17, 0.95),
-            muted: (0.38, 0.42, 0.48, 0.85),
+            bg: (0.988, 0.992, 0.996),
+            border: (0.816, 0.851, 0.902, 1.0),
+            grid: (0.067, 0.094, 0.153, 0.08),
+            fg: (0.067, 0.094, 0.153, 0.95),
+            muted: (0.380, 0.435, 0.510, 0.88),
         }
     }
 }
 
-/// Dual-trace oscilloscope chart: Signal Quality % (primary solid trace + area) and
-/// Target Rail Voltage mV (secondary gold dashed trace, right-hand V axis) + Min/Avg/Max stats.
+/// Dual-trace oscilloscope chart: Signal Quality % (primary phosphor trace + soft ribbon)
+/// and Target Rail Voltage mV (secondary amber dashed trace, right-hand V axis) + HUD stats.
 #[derive(Clone)]
 pub struct SignalChart {
     area: gtk4::DrawingArea,
@@ -46,7 +46,7 @@ pub struct SignalChart {
 impl SignalChart {
     pub fn new(title: &str, accent: (f64, f64, f64)) -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(196)
+            .content_height(212)
             .hexpand(true)
             .build();
 
@@ -102,23 +102,23 @@ fn draw_signal_scope(
     let pal = palette_for_theme();
     let has_voltage = voltage_mv.iter().any(|&v| v > 0);
     let pad_l = 44.0;
-    let pad_r = if has_voltage { 46.0 } else { 18.0 };
+    let pad_r = if has_voltage { 54.0 } else { 18.0 };
     let pad_t = 34.0;
     let pad_b = 24.0;
     let plot_w = (w - pad_l - pad_r).max(10.0);
     let plot_h = (h - pad_t - pad_b).max(10.0);
 
     cr.set_source_rgb(pal.bg.0, pal.bg.1, pal.bg.2);
-    rounded_rect(cr, 0.0, 0.0, w, h, 10.0);
+    rounded_rect(cr, 0.0, 0.0, w, h, 9.0);
     let _ = cr.fill();
 
     cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, pal.border.3);
     cr.set_line_width(1.0);
-    rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 10.0);
+    rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 9.0);
     let _ = cr.stroke();
 
-    // Vertical oscilloscope time divisions
-    cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.7);
+    // Vertical oscilloscope graticule divisions
+    cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.65);
     cr.set_line_width(1.0);
     for col in 1..6 {
         let x = (pad_l + plot_w * (f64::from(col) / 6.0)).round() + 0.5;
@@ -137,8 +137,8 @@ fn draw_signal_scope(
     for step in [0u8, 25, 50, 75, 100] {
         let y = (pad_t + plot_h * (1.0 - f64::from(step) / 100.0)).round() + 0.5;
         if step == 75 {
-            cr.set_source_rgba(0.18, 0.76, 0.49, 0.30);
-            cr.set_dash(&[4.0, 4.0], 0.0);
+            cr.set_source_rgba(0.247, 0.725, 0.314, 0.34);
+            cr.set_dash(&[3.0, 4.0], 0.0);
         } else {
             cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3);
             cr.set_dash(&[], 0.0);
@@ -158,21 +158,21 @@ fn draw_signal_scope(
                 50 => "2.8V",
                 _ => "0.0V",
             };
-            cr.set_source_rgba(0.95, 0.72, 0.24, 0.78);
-            cr.move_to(pad_l + plot_w + 6.0, y + 3.0);
+            cr.set_source_rgba(0.890, 0.702, 0.255, 0.78);
+            cr.move_to(pad_l + plot_w + 11.0, y + 3.0);
             let _ = cr.show_text(v_label);
         }
     }
     cr.set_dash(&[], 0.0);
 
-    // Title left
+    // Kicker Title left
     cr.select_font_face(
-        "sans-serif",
+        "monospace",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(11.0);
-    cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, pal.fg.3);
+    cr.set_font_size(10.0);
+    cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
     cr.move_to(pad_l, 20.0);
     let _ = cr.show_text(title);
 
@@ -185,21 +185,16 @@ fn draw_signal_scope(
         let avg_s = signal.iter().map(|&v| f64::from(v)).sum::<f64>() / signal.len() as f64;
         if latest_mv > 0 {
             format!(
-                "NOW {latest_sig}% · MIN {min_s}% · AVG {avg_s:.0}% · MAX {max_s}%  |  {:.2}V",
+                "NOW {latest_sig}% · MIN {min_s}% · AVG {avg_s:.0}% · MAX {max_s}%  │  {:.2}V",
                 f64::from(latest_mv) / 1000.0
             )
         } else {
             format!("NOW {latest_sig}% · MIN {min_s}% · AVG {avg_s:.0}% · MAX {max_s}%")
         }
     } else {
-        "Collecting...".into()
+        "COLLECTING…".into()
     };
 
-    cr.select_font_face(
-        "monospace",
-        cairo::FontSlant::Normal,
-        cairo::FontWeight::Bold,
-    );
     cr.set_font_size(10.0);
     if let Ok(ext) = cr.text_extents(&readout) {
         let rx = (w - 14.0 - ext.width()).max(pad_l + 150.0);
@@ -217,7 +212,7 @@ fn draw_signal_scope(
         cr.set_font_size(11.0);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
         cr.move_to(pad_l + 8.0, pad_t + plot_h * 0.5);
-        let _ = cr.show_text("Waiting for telemetry samples...");
+        let _ = cr.show_text("Waiting for telemetry samples…");
         return;
     }
 
@@ -231,10 +226,11 @@ fn draw_signal_scope(
     };
     let y_for_sig = |val: u8| -> f64 { pad_t + plot_h * (1.0 - f64::from(val.min(100)) / 100.0) };
 
-    // Filled gradient under primary signal curve
+    // Subtle soft glow gradient under primary trace (kept light & refined, never heavy)
     let grad = cairo::LinearGradient::new(0.0, pad_t, 0.0, pad_t + plot_h);
-    grad.add_color_stop_rgba(0.0, accent.0, accent.1, accent.2, 0.28);
-    grad.add_color_stop_rgba(1.0, accent.0, accent.1, accent.2, 0.02);
+    grad.add_color_stop_rgba(0.0, accent.0, accent.1, accent.2, 0.14);
+    grad.add_color_stop_rgba(0.6, accent.0, accent.1, accent.2, 0.04);
+    grad.add_color_stop_rgba(1.0, accent.0, accent.1, accent.2, 0.0);
     cr.move_to(x_for(0), pad_t + plot_h);
     for (i, &val) in signal.iter().enumerate() {
         cr.line_to(x_for(i), y_for_sig(val));
@@ -246,9 +242,9 @@ fn draw_signal_scope(
 
     // Secondary rail voltage trace (0..5500 mV)
     if has_voltage && voltage_mv.len() == n {
-        cr.set_source_rgba(0.96, 0.73, 0.24, 0.85);
-        cr.set_line_width(1.6);
-        cr.set_dash(&[5.0, 3.0], 0.0);
+        cr.set_source_rgba(0.890, 0.702, 0.255, 0.85);
+        cr.set_line_width(1.4);
+        cr.set_dash(&[4.0, 3.0], 0.0);
         for (i, &mv) in voltage_mv.iter().enumerate() {
             let frac = (f64::from(mv) / 5500.0).clamp(0.0, 1.0);
             let x = x_for(i);
@@ -263,29 +259,32 @@ fn draw_signal_scope(
         cr.set_dash(&[], 0.0);
     }
 
-    // Primary signal trace
-    cr.set_source_rgb(accent.0, accent.1, accent.2);
-    cr.set_line_width(2.2);
+    // Phosphor outer bloom + crisp core trace
     cr.set_line_join(cairo::LineJoin::Round);
-    for (i, &val) in signal.iter().enumerate() {
-        let x = x_for(i);
-        let y = y_for_sig(val);
-        if i == 0 {
-            cr.move_to(x, y);
-        } else {
-            cr.line_to(x, y);
+    cr.set_line_cap(cairo::LineCap::Round);
+    for (lw, alpha) in [(4.5, 0.16), (1.9, 1.0)] {
+        cr.set_source_rgba(accent.0, accent.1, accent.2, alpha);
+        cr.set_line_width(lw);
+        for (i, &val) in signal.iter().enumerate() {
+            let x = x_for(i);
+            let y = y_for_sig(val);
+            if i == 0 {
+                cr.move_to(x, y);
+            } else {
+                cr.line_to(x, y);
+            }
         }
+        let _ = cr.stroke();
     }
-    let _ = cr.stroke();
 
     // Glowing live endpoint marker
     let lx = x_for(n - 1);
     let ly = y_for_sig(latest_sig);
     cr.set_source_rgba(accent.0, accent.1, accent.2, 0.28);
-    cr.arc(lx, ly, 7.0, 0.0, std::f64::consts::TAU);
+    cr.arc(lx, ly, 6.5, 0.0, std::f64::consts::TAU);
     let _ = cr.fill();
     cr.set_source_rgb(accent.0, accent.1, accent.2);
-    cr.arc(lx, ly, 3.5, 0.0, std::f64::consts::TAU);
+    cr.arc(lx, ly, 3.0, 0.0, std::f64::consts::TAU);
     let _ = cr.fill();
 
     // Bottom legend
@@ -315,7 +314,7 @@ pub struct ClockSweepChart {
 impl ClockSweepChart {
     pub fn new(title: &str) -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(196)
+            .content_height(212)
             .hexpand(true)
             .build();
 
@@ -362,21 +361,21 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     let plot_h = (h - pad_t - pad_b).max(10.0);
 
     cr.set_source_rgb(pal.bg.0, pal.bg.1, pal.bg.2);
-    rounded_rect(cr, 0.0, 0.0, w, h, 10.0);
+    rounded_rect(cr, 0.0, 0.0, w, h, 9.0);
     let _ = cr.fill();
 
     cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, pal.border.3);
     cr.set_line_width(1.0);
-    rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 10.0);
+    rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 9.0);
     let _ = cr.stroke();
 
     cr.select_font_face(
-        "sans-serif",
+        "monospace",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(11.0);
-    cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, pal.fg.3);
+    cr.set_font_size(10.0);
+    cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
     cr.move_to(pad_l, 20.0);
     let _ = cr.show_text(title);
 
@@ -398,7 +397,6 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
         return;
     }
 
-    // 50% and 100% guides
     for frac in [0.0, 0.5, 1.0] {
         let y = (pad_t + plot_h * (1.0 - frac)).round() + 0.5;
         cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3);
@@ -408,7 +406,7 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     }
 
     let slot_w = plot_w / points.len() as f64;
-    let bar_w = (slot_w * 0.52).clamp(22.0, 60.0);
+    let bar_w = (slot_w * 0.48).clamp(24.0, 56.0);
 
     for (idx, pt) in points.iter().enumerate() {
         let cx = pad_l + slot_w * (idx as f64 + 0.5);
@@ -417,14 +415,33 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
         let bx = cx - bar_w * 0.5;
         let by = pad_t + plot_h - bh;
 
-        if pt.ok {
-            cr.set_source_rgb(0.18, 0.76, 0.49);
+        let col = if pt.ok {
+            (0.247, 0.725, 0.314) // #3fb950
         } else if pt.pass_rate_pct > 50.0 {
-            cr.set_source_rgb(0.90, 0.65, 0.04);
+            (0.890, 0.702, 0.255) // #e3b341
         } else {
-            cr.set_source_rgb(0.88, 0.11, 0.14);
-        }
-        rounded_rect(cr, bx, by, bar_w, bh, 5.0);
+            (0.973, 0.3176, 0.286) // #f85149
+        };
+
+        // Spectrum-analyzer translucent body + crisp glowing top cap
+        cr.set_source_rgba(col.0, col.1, col.2, 0.22);
+        rounded_rect(cr, bx, by, bar_w, bh, 4.0);
+        let _ = cr.fill();
+
+        cr.set_source_rgba(col.0, col.1, col.2, 0.55);
+        cr.set_line_width(1.0);
+        rounded_rect(
+            cr,
+            bx + 0.5,
+            by + 0.5,
+            bar_w - 1.0,
+            (bh - 1.0).max(1.0),
+            4.0,
+        );
+        let _ = cr.stroke();
+
+        cr.set_source_rgb(col.0, col.1, col.2);
+        cr.rectangle(bx + 1.0, by, (bar_w - 2.0).max(2.0), 2.5);
         let _ = cr.fill();
 
         let freq_lbl = if pt.freq_khz >= 1000 {
@@ -466,7 +483,7 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
             cairo::FontWeight::Bold,
         );
         cr.set_font_size(9.5);
-        cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, pal.fg.3);
+        cr.set_source_rgba(col.0, col.1, col.2, 0.96);
         if let Ok(ext) = cr.text_extents(&pct_lbl) {
             cr.move_to(cx - ext.width() * 0.5, (by - 5.0).max(pad_t + 10.0));
             let _ = cr.show_text(&pct_lbl);
@@ -474,7 +491,8 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     }
 }
 
-/// Compact inline sparkline for multi-board fleet cards.
+/// Recessed precision mini-oscilloscope sparkline for hardware fleet cards.
+/// Uses subtle graticule + phosphor trace line with a shallow soft glow (never a flat pastel brick).
 #[derive(Clone)]
 pub struct MiniSparkline {
     area: gtk4::DrawingArea,
@@ -485,7 +503,7 @@ pub struct MiniSparkline {
 impl MiniSparkline {
     pub fn new(accent: (f64, f64, f64)) -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(38)
+            .content_height(42)
             .hexpand(true)
             .build();
         let points = Rc::new(RefCell::new(Vec::<u8>::new()));
@@ -500,47 +518,100 @@ impl MiniSparkline {
             let pts = p_ref.borrow();
             let col = *a_ref.borrow();
 
-            cr.set_source_rgba(pal.bg.0, pal.bg.1, pal.bg.2, 0.65);
-            rounded_rect(cr, 0.0, 0.0, w, h, 6.0);
+            cr.set_source_rgb(pal.bg.0, pal.bg.1, pal.bg.2);
+            rounded_rect(cr, 0.0, 0.0, w, h, 7.0);
             let _ = cr.fill();
+
+            cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, pal.border.3);
+            cr.set_line_width(1.0);
+            rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 7.0);
+            let _ = cr.stroke();
+
+            // Subtle scope grid lines (50% solid faint, 75% dashed)
+            let pad_x = 8.0;
+            let pad_y = 6.0;
+            let pw = (w - pad_x * 2.0).max(4.0);
+            let ph = (h - pad_y * 2.0).max(4.0);
+
+            for col_i in 1..5 {
+                let gx = (pad_x + pw * (f64::from(col_i) / 5.0)).round() + 0.5;
+                cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.45);
+                cr.move_to(gx, pad_y);
+                cr.line_to(gx, pad_y + ph);
+                let _ = cr.stroke();
+            }
+
+            let y75 = (pad_y + ph * 0.25).round() + 0.5;
+            cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.9);
+            cr.set_dash(&[2.5, 3.5], 0.0);
+            cr.move_to(pad_x, y75);
+            cr.line_to(pad_x + pw, y75);
+            let _ = cr.stroke();
+            cr.set_dash(&[], 0.0);
 
             if pts.is_empty() {
                 return;
             }
-            let pad = 4.0;
-            let pw = (w - pad * 2.0).max(4.0);
-            let ph = (h - pad * 2.0).max(4.0);
             let n = pts.len();
-            let x_of = |i: usize| -> f64 {
-                if n <= 1 {
-                    pad + pw
-                } else {
-                    pad + (i as f64 / (n - 1) as f64) * pw
-                }
-            };
-            let y_of = |v: u8| -> f64 { pad + ph * (1.0 - f64::from(v.min(100)) / 100.0) };
+            // Auto-zoom slightly when all samples are high so subtle signal ripple is legible!
+            let min_p = *pts.iter().min().unwrap_or(&0);
+            let low_bound = if min_p >= 60 { 50.0 } else { 0.0 };
+            let span = 100.0 - low_bound;
 
-            cr.move_to(x_of(0), pad + ph);
-            for (i, &v) in pts.iter().enumerate() {
-                cr.line_to(x_of(i), y_of(v));
+            let y_of = |v: u8| -> f64 {
+                let norm = ((f64::from(v.min(100)) - low_bound) / span).clamp(0.0, 1.0);
+                pad_y + ph * (1.0 - norm)
+            };
+
+            // When only 1 sample has arrived so far, span cleanly across the scope instead of a lone dot
+            let coords: Vec<(f64, f64)> = if n == 1 {
+                let y = y_of(pts[0]);
+                vec![(pad_x, y), (pad_x + pw, y)]
+            } else {
+                pts.iter()
+                    .enumerate()
+                    .map(|(i, &v)| (pad_x + (i as f64 / (n - 1) as f64) * pw, y_of(v)))
+                    .collect()
+            };
+
+            // Shallow top-to-bottom trace ribbon (0.12 -> 0.0) so it never looks like a solid brick
+            let grad = cairo::LinearGradient::new(0.0, pad_y, 0.0, pad_y + ph);
+            grad.add_color_stop_rgba(0.0, col.0, col.1, col.2, 0.14);
+            grad.add_color_stop_rgba(0.55, col.0, col.1, col.2, 0.03);
+            grad.add_color_stop_rgba(1.0, col.0, col.1, col.2, 0.0);
+            cr.move_to(coords[0].0, pad_y + ph);
+            for &(x, y) in &coords {
+                cr.line_to(x, y);
             }
-            cr.line_to(x_of(n - 1), pad + ph);
+            cr.line_to(coords[coords.len() - 1].0, pad_y + ph);
             cr.close_path();
-            cr.set_source_rgba(col.0, col.1, col.2, 0.18);
+            let _ = cr.set_source(&grad);
             let _ = cr.fill();
 
-            cr.set_source_rgb(col.0, col.1, col.2);
-            cr.set_line_width(1.8);
-            for (i, &v) in pts.iter().enumerate() {
-                let x = x_of(i);
-                let y = y_of(v);
-                if i == 0 {
-                    cr.move_to(x, y);
-                } else {
-                    cr.line_to(x, y);
+            // Phosphor glow + crisp trace line
+            cr.set_line_join(cairo::LineJoin::Round);
+            cr.set_line_cap(cairo::LineCap::Round);
+            for (lw, alpha) in [(3.8, 0.18), (1.7, 1.0)] {
+                cr.set_source_rgba(col.0, col.1, col.2, alpha);
+                cr.set_line_width(lw);
+                for (i, &(x, y)) in coords.iter().enumerate() {
+                    if i == 0 {
+                        cr.move_to(x, y);
+                    } else {
+                        cr.line_to(x, y);
+                    }
                 }
+                let _ = cr.stroke();
             }
-            let _ = cr.stroke();
+
+            // Live pulsing endpoint dot
+            let &(lx, ly) = coords.last().unwrap_or(&(pad_x + pw, pad_y));
+            cr.set_source_rgba(col.0, col.1, col.2, 0.30);
+            cr.arc(lx, ly, 4.8, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
+            cr.set_source_rgb(col.0, col.1, col.2);
+            cr.arc(lx, ly, 2.3, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
         });
 
         Self {

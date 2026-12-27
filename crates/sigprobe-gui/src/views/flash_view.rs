@@ -1,10 +1,12 @@
 use crate::app::WorkerCommand;
-use crate::views::{make_badge, make_metric_strip, make_plain_row, set_badge_style};
+use crate::views::{
+    make_badge, make_metric_strip, make_section_header, make_stacked_field, set_badge_style,
+    set_value_tone,
+};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
-use libadwaita::prelude::*;
 use sigprobe_core::flasher::{
     FlashJobConfig, FlashOpKind, FlashOpResult, RenesasFlashPreset, generate_sample_srec,
     parse_byte_length, parse_u64_addr,
@@ -19,14 +21,16 @@ use std::sync::mpsc::Sender;
 #[derive(Clone)]
 pub struct FlashPage {
     root: gtk4::ScrolledWindow,
-    probe_row: adw::ComboRow,
+    probe_dd: gtk4::DropDown,
     probe_model: gtk4::StringList,
+    probe_sub_lbl: gtk4::Label,
     selected_slot: Rc<Cell<usize>>,
     last_probes_fp: Rc<RefCell<String>>,
     selected_file: Rc<RefCell<Option<PathBuf>>>,
-    file_row: adw::ActionRow,
-    crc_row: adw::ActionRow,
-    sha_row: adw::ActionRow,
+    file_name_lbl: gtk4::Label,
+    file_meta_lbl: gtk4::Label,
+    crc_val_lbl: gtk4::Label,
+    sha_val_lbl: gtk4::Label,
     last_crc_full: Rc<RefCell<String>>,
     last_sha_full: Rc<RefCell<String>>,
     status_title_lbl: gtk4::Label,
@@ -56,87 +60,127 @@ impl FlashPage {
 
         let outer = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .spacing(20)
-            .margin_top(18)
-            .margin_bottom(24)
-            .margin_start(22)
-            .margin_end(22)
+            .spacing(16)
+            .margin_top(16)
+            .margin_bottom(20)
+            .margin_start(20)
+            .margin_end(20)
             .build();
 
         // =====================================================================
-        // LEFT COLUMN: Native Libadwaita Preferences (Target, Image, Options)
+        // LEFT INSPECTOR: Compact Stacked Fields (ZERO dropdown clipping!)
         // =====================================================================
         let left_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(16)
-            .width_request(420)
+            .spacing(12)
+            .width_request(410)
             .build();
 
-        // --- Group 1: Target & Memory Map ---
-        let target_group = adw::PreferencesGroup::builder()
-            .title("Target &amp; Memory Map")
+        // --- Panel 1: Target & Memory Map ---
+        let target_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(10)
             .build();
+        target_panel.add_css_class("panel-surface");
+        target_panel.append(&make_section_header(
+            "TARGET & MEMORY MAP",
+            None::<&gtk4::Widget>,
+        ));
 
-        let probe_model = gtk4::StringList::new(&["JTAG #1 · Waiting for probe…"]);
-        let probe_row = adw::ComboRow::builder()
-            .title("JTAG / SWD Probe")
+        let probe_model = gtk4::StringList::new(&["#1 JTAG / SWD (Waiting for probe…)"]);
+        let probe_dd = gtk4::DropDown::builder()
             .model(&probe_model)
+            .hexpand(true)
             .build();
-        probe_row.set_use_markup(false);
         let slot_for_dd = Rc::clone(&selected_slot);
-        probe_row.connect_selected_notify(move |row| {
-            let sel = row.selected();
+        probe_dd.connect_selected_notify(move |dd| {
+            let sel = dd.selected();
             if sel != gtk4::INVALID_LIST_POSITION {
                 slot_for_dd.set(sel as usize);
             }
         });
+        let probe_sub_lbl = gtk4::Label::builder()
+            .label("JTAG @ 1000 kHz · VTref — · Live OpenOCD")
+            .xalign(0.0)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
+            .build();
+        probe_sub_lbl.add_css_class("caption");
+        probe_sub_lbl.add_css_class("monospace");
+        probe_sub_lbl.add_css_class("dim-label");
+
+        let probe_block = make_stacked_field("JTAG / SWD PROBE", &probe_dd);
+        probe_block.append(&probe_sub_lbl);
 
         let preset_labels: Vec<&str> = RenesasFlashPreset::ALL.iter().map(|p| p.label()).collect();
         let preset_model = gtk4::StringList::new(&preset_labels);
-        let preset_row = adw::ComboRow::builder()
-            .title("Renesas Family")
+        let preset_dd = gtk4::DropDown::builder()
             .model(&preset_model)
             .selected(1) // R-Car Gen3/Gen4 default
+            .hexpand(true)
             .build();
-        preset_row.set_use_markup(false);
+        let preset_block = make_stacked_field("RENESAS FAMILY", &preset_dd);
 
-        let addr_row = adw::EntryRow::builder()
-            .title("Base Address (Hex)")
+        let addr_entry = gtk4::Entry::builder()
             .text("0x00000000")
+            .hexpand(true)
             .build();
+        addr_entry.add_css_class("monospace");
 
-        let len_row = adw::EntryRow::builder()
-            .title("Erase / Read Length")
-            .text("64K")
+        let len_entry = gtk4::Entry::builder().text("64K").hexpand(true).build();
+        len_entry.add_css_class("monospace");
+
+        let mem_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .homogeneous(true)
+            .spacing(10)
             .build();
+        mem_row.append(&make_stacked_field("BASE ADDRESS (HEX)", &addr_entry));
+        mem_row.append(&make_stacked_field("ERASE / READ LENGTH", &len_entry));
 
-        let bank_row = adw::SpinRow::with_range(0.0, 7.0, 1.0);
-        bank_row.set_title("OpenOCD Flash Bank");
-        bank_row.set_value(0.0);
+        let bank_spin = gtk4::SpinButton::with_range(0.0, 7.0, 1.0);
+        bank_spin.set_value(0.0);
+        bank_spin.set_width_chars(4);
 
-        let target_cfg_row = adw::EntryRow::builder()
-            .title("OpenOCD Target Config")
+        let target_cfg_entry = gtk4::Entry::builder()
             .text("target/renesas_rcar_gen3.cfg")
+            .hexpand(true)
             .build();
+        target_cfg_entry.add_css_class("monospace");
 
-        let addr_for_preset = addr_row.clone();
-        let cfg_for_preset = target_cfg_row.clone();
-        preset_row.connect_selected_notify(move |row| {
-            if let Some(&preset) = RenesasFlashPreset::ALL.get(row.selected() as usize) {
+        let cfg_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(10)
+            .build();
+        let bank_field = make_stacked_field("BANK", &bank_spin);
+        bank_field.set_hexpand(false);
+        cfg_row.append(&bank_field);
+        cfg_row.append(&make_stacked_field(
+            "OPENOCD TARGET CONFIG",
+            &target_cfg_entry,
+        ));
+
+        let addr_for_preset = addr_entry.clone();
+        let cfg_for_preset = target_cfg_entry.clone();
+        preset_dd.connect_selected_notify(move |dd| {
+            if let Some(&preset) = RenesasFlashPreset::ALL.get(dd.selected() as usize) {
                 addr_for_preset.set_text(&format!("0x{:08X}", preset.default_base_addr()));
                 cfg_for_preset.set_text(preset.default_target_cfg().unwrap_or(""));
             }
         });
 
-        target_group.add(&probe_row);
-        target_group.add(&preset_row);
-        target_group.add(&addr_row);
-        target_group.add(&len_row);
-        target_group.add(&bank_row);
-        target_group.add(&target_cfg_row);
+        target_panel.append(&probe_block);
+        target_panel.append(&preset_block);
+        target_panel.append(&mem_row);
+        target_panel.append(&cfg_row);
 
-        // --- Group 2: Firmware Image & Checksums ---
-        let image_header_actions = gtk4::Box::builder()
+        // --- Panel 2: Firmware Image & Checksums ---
+        let image_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(8)
+            .build();
+        image_panel.add_css_class("panel-surface");
+
+        let img_btns = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .spacing(4)
             .valign(gtk4::Align::Center)
@@ -146,13 +190,13 @@ impl FlashPage {
             .label("Browse…")
             .tooltip_text("Select .mot, .srec, .hex, .bin, or .elf firmware image")
             .build();
-        browse_btn.add_css_class("flat");
+        browse_btn.add_css_class("cmd-chip");
 
         let sample_btn = gtk4::Button::builder()
-            .icon_name("document-new-symbolic")
+            .label("Sample .mot")
             .tooltip_text("Generate a valid 4 KiB Renesas Motorola S-Record (.mot) sample in /tmp")
             .build();
-        sample_btn.add_css_class("flat");
+        sample_btn.add_css_class("cmd-chip");
 
         let reinspect_btn = gtk4::Button::builder()
             .icon_name("view-refresh-symbolic")
@@ -160,109 +204,89 @@ impl FlashPage {
             .build();
         reinspect_btn.add_css_class("flat");
 
-        image_header_actions.append(&browse_btn);
-        image_header_actions.append(&sample_btn);
-        image_header_actions.append(&reinspect_btn);
+        img_btns.append(&browse_btn);
+        img_btns.append(&sample_btn);
+        img_btns.append(&reinspect_btn);
 
-        let image_group = adw::PreferencesGroup::builder()
-            .title("Firmware Image")
-            .header_suffix(&image_header_actions)
+        image_panel.append(&make_section_header("FIRMWARE IMAGE", Some(&img_btns)));
+
+        let file_name_lbl = gtk4::Label::builder()
+            .label("No firmware image loaded")
+            .xalign(0.0)
+            .ellipsize(gtk4::pango::EllipsizeMode::Middle)
             .build();
+        file_name_lbl.add_css_class("heading");
+        let file_meta_lbl = gtk4::Label::builder()
+            .label("Supports .mot / .srec, Intel HEX, BIN, ELF")
+            .xalign(0.0)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
+            .build();
+        file_meta_lbl.add_css_class("caption");
+        file_meta_lbl.add_css_class("monospace");
+        file_meta_lbl.add_css_class("dim-label");
 
-        let file_row = make_plain_row(
-            "No image selected",
-            "Supports Motorola S-Record (.mot/.srec), Intel HEX, BIN, ELF",
+        let (crc_row, crc_val_lbl) = make_digest_row(
+            "CRC-32",
+            Rc::clone(&last_crc_full),
+            Rc::clone(&on_toast),
+            "Copied CRC-32 checksum",
+        );
+        let (sha_row, sha_val_lbl) = make_digest_row(
+            "SHA-256",
+            Rc::clone(&last_sha_full),
+            Rc::clone(&on_toast),
+            "Copied full SHA-256 digest",
         );
 
-        let crc_row = make_plain_row("CRC-32 (IEEE)", "—");
-        let crc_copy_btn = gtk4::Button::builder()
-            .icon_name("edit-copy-symbolic")
-            .tooltip_text("Copy CRC-32 checksum")
-            .valign(gtk4::Align::Center)
-            .build();
-        crc_copy_btn.add_css_class("flat");
-        let crc_ref = Rc::clone(&last_crc_full);
-        let toast_crc = Rc::clone(&on_toast);
-        crc_copy_btn.connect_clicked(move |_| {
-            let v = crc_ref.borrow().clone();
-            if !v.is_empty()
-                && let Some(d) = gdk::Display::default()
-            {
-                d.clipboard().set_text(&v);
-                toast_crc("Copied CRC-32 checksum");
-            }
-        });
-        crc_row.add_suffix(&crc_copy_btn);
+        image_panel.append(&file_name_lbl);
+        image_panel.append(&file_meta_lbl);
+        image_panel.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+        image_panel.append(&crc_row);
+        image_panel.append(&sha_row);
 
-        let sha_row = make_plain_row("SHA-256 Digest", "—");
-        let sha_copy_btn = gtk4::Button::builder()
-            .icon_name("edit-copy-symbolic")
-            .tooltip_text("Copy full 64-char SHA-256 digest")
-            .valign(gtk4::Align::Center)
+        // --- Panel 3: Compact Program Pipeline Toggles ---
+        let opts_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(4)
             .build();
-        sha_copy_btn.add_css_class("flat");
-        let sha_ref = Rc::clone(&last_sha_full);
-        let toast_sha = Rc::clone(&on_toast);
-        sha_copy_btn.connect_clicked(move |_| {
-            let v = sha_ref.borrow().clone();
-            if !v.is_empty()
-                && let Some(d) = gdk::Display::default()
-            {
-                d.clipboard().set_text(&v);
-                toast_sha("Copied full SHA-256 digest");
-            }
-        });
-        sha_row.add_suffix(&sha_copy_btn);
+        opts_panel.add_css_class("panel-surface");
+        opts_panel.append(&make_section_header(
+            "PROGRAM PIPELINE",
+            None::<&gtk4::Widget>,
+        ));
 
-        image_group.add(&file_row);
-        image_group.add(&crc_row);
-        image_group.add(&sha_row);
+        let (r_erase, sw_erase) = make_compact_switch("Erase sectors before write", true);
+        let (r_verify, sw_verify) = make_compact_switch("Verify CRC-32 & bytes after write", true);
+        let (r_reset, sw_reset) = make_compact_switch("Reset & run target after flash", true);
 
-        // --- Group 3: Write Pipeline Options (native SwitchRows!) ---
-        let opts_group = adw::PreferencesGroup::builder()
-            .title("Program Pipeline")
-            .build();
+        opts_panel.append(&r_erase);
+        opts_panel.append(&r_verify);
+        opts_panel.append(&r_reset);
 
-        let sw_erase = adw::SwitchRow::builder()
-            .title("Erase sectors before write")
-            .active(true)
-            .build();
-        let sw_verify = adw::SwitchRow::builder()
-            .title("Verify CRC-32 &amp; bytes after write")
-            .active(true)
-            .build();
-        let sw_reset = adw::SwitchRow::builder()
-            .title("Reset &amp; run target after flash")
-            .active(true)
-            .build();
-
-        opts_group.add(&sw_erase);
-        opts_group.add(&sw_verify);
-        opts_group.add(&sw_reset);
-
-        left_col.append(&target_group);
-        left_col.append(&image_group);
-        left_col.append(&opts_group);
+        left_col.append(&target_panel);
+        left_col.append(&image_panel);
+        left_col.append(&opts_panel);
 
         // =====================================================================
-        // RIGHT COLUMN: Action Bar, Verification Telemetry & Tabbed Inspector
+        // RIGHT WORKSPACE: Command Bar, Telemetry Strip & Recessed Log/Hex View
         // =====================================================================
         let right_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(16)
+            .spacing(12)
             .hexpand(true)
             .build();
 
-        // --- Action Toolbar (1 Primary CTA + 1 Linked Secondary Group + 1 Safe Erase Menu) ---
+        // Action Command Bar
         let action_bar = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .spacing(10)
             .build();
 
-        let write_btn = gtk4::Button::builder()
+        let write_content = adw::ButtonContent::builder()
             .icon_name("document-send-symbolic")
             .label("Flash & Verify")
             .build();
+        let write_btn = gtk4::Button::builder().child(&write_content).build();
         write_btn.add_css_class("suggested-action");
 
         let linked_ops = gtk4::Box::builder()
@@ -278,7 +302,6 @@ impl FlashPage {
 
         let bar_spacer = gtk4::Box::builder().hexpand(true).build();
 
-        // Safe Erase Popover Menu (eliminates muddy double red buttons)
         let erase_popover_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .spacing(4)
@@ -301,32 +324,37 @@ impl FlashPage {
         erase_popover_box.append(&erase_full_item);
 
         let erase_popover = gtk4::Popover::builder().child(&erase_popover_box).build();
-        let erase_menu_btn = gtk4::MenuButton::builder()
-            .label("Erase")
+        let erase_content = adw::ButtonContent::builder()
             .icon_name("edit-clear-all-symbolic")
+            .label("Erase")
+            .build();
+        let erase_menu_btn = gtk4::MenuButton::builder()
+            .child(&erase_content)
             .popover(&erase_popover)
             .tooltip_text("Erase address range or full flash bank")
             .build();
+        erase_menu_btn.add_css_class("btn-erase-caution");
 
         action_bar.append(&write_btn);
         action_bar.append(&linked_ops);
         action_bar.append(&bar_spacer);
         action_bar.append(&erase_menu_btn);
 
-        // --- Execution & Verification Summary Card ---
+        // Status & CRC Telemetry Panel
         let status_card = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(12)
+            .spacing(10)
             .build();
-        status_card.add_css_class("card");
-        status_card.add_css_class("sigprobe-card");
+        status_card.add_css_class("panel-surface");
 
         let status_top = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .spacing(10)
             .build();
         let status_title_lbl = gtk4::Label::builder()
-            .label("Ready — select a firmware image or click the new-file icon to generate a 4 KiB sample .mot")
+            .label(
+                "Ready — load a firmware image or click Sample .mot to generate a 4 KiB S-Record",
+            )
             .xalign(0.0)
             .hexpand(true)
             .wrap(true)
@@ -340,10 +368,10 @@ impl FlashPage {
         let progress_bar = gtk4::ProgressBar::builder().build();
 
         let (metric_strip, metric_vals) = make_metric_strip(&[
-            ("Expected CRC-32", "—"),
-            ("Target CRC-32", "—"),
-            ("Verified Bytes", "—"),
-            ("Throughput", "—"),
+            ("EXPECTED CRC-32", "—"),
+            ("TARGET CRC-32", "—"),
+            ("VERIFIED BYTES", "—"),
+            ("THROUGHPUT", "—"),
         ]);
         let metric_exp_crc = metric_vals[0].clone();
         let metric_tgt_crc = metric_vals[1].clone();
@@ -354,18 +382,17 @@ impl FlashPage {
         status_card.append(&progress_bar);
         status_card.append(&metric_strip);
 
-        // --- Full-Width Unified Inspector Card (Log | Hex & ASCII Preview) ---
-        let inspector_card = gtk4::Box::builder()
+        // Recessed Dark Terminal & Hex Preview Frame
+        let inspector_frame = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(10)
+            .spacing(0)
             .vexpand(true)
             .build();
-        inspector_card.add_css_class("card");
-        inspector_card.add_css_class("sigprobe-card");
+        inspector_frame.add_css_class("terminal-frame");
 
         let inspector_stack = gtk4::Stack::builder()
             .transition_type(gtk4::StackTransitionType::Crossfade)
-            .transition_duration(100)
+            .transition_duration(90)
             .vexpand(true)
             .build();
 
@@ -373,9 +400,12 @@ impl FlashPage {
             .orientation(gtk4::Orientation::Horizontal)
             .spacing(8)
             .build();
+        inspector_hdr.add_css_class("terminal-header");
+
         let switcher = gtk4::StackSwitcher::builder()
             .stack(&inspector_stack)
             .build();
+        switcher.add_css_class("sigprobe-tabs");
         let insp_spacer = gtk4::Box::builder().hexpand(true).build();
         let clear_log_btn = gtk4::Button::builder().label("Clear Log").build();
         clear_log_btn.add_css_class("flat");
@@ -387,16 +417,16 @@ impl FlashPage {
             .editable(false)
             .monospace(true)
             .wrap_mode(gtk4::WrapMode::WordChar)
-            .top_margin(10)
-            .bottom_margin(10)
-            .left_margin(12)
-            .right_margin(12)
+            .top_margin(12)
+            .bottom_margin(12)
+            .left_margin(14)
+            .right_margin(14)
             .build();
         log_view.add_css_class("console-view");
         let log_buffer = log_view.buffer();
         log_buffer.set_text("Flasher ready. Switch header mode to 'Sim: 6-Board Lab Fleet' to test full Erase -> Write -> Verify -> Readback in virtual Renesas flash.\n");
         let log_scroll = gtk4::ScrolledWindow::builder()
-            .min_content_height(340)
+            .min_content_height(360)
             .vexpand(true)
             .child(&log_view)
             .build();
@@ -404,16 +434,16 @@ impl FlashPage {
         let hex_view = gtk4::TextView::builder()
             .editable(false)
             .monospace(true)
-            .top_margin(10)
-            .bottom_margin(10)
-            .left_margin(12)
-            .right_margin(12)
+            .top_margin(12)
+            .bottom_margin(12)
+            .left_margin(14)
+            .right_margin(14)
             .build();
         hex_view.add_css_class("console-view");
         let hex_buffer = hex_view.buffer();
         hex_buffer.set_text("Inspect a firmware image or run Readback to view 16-byte aligned Hex + ASCII memory rows.\n");
         let hex_scroll = gtk4::ScrolledWindow::builder()
-            .min_content_height(340)
+            .min_content_height(360)
             .vexpand(true)
             .child(&hex_view)
             .build();
@@ -424,12 +454,12 @@ impl FlashPage {
         let lb_clr = log_buffer.clone();
         clear_log_btn.connect_clicked(move |_| lb_clr.set_text(""));
 
-        inspector_card.append(&inspector_hdr);
-        inspector_card.append(&inspector_stack);
+        inspector_frame.append(&inspector_hdr);
+        inspector_frame.append(&inspector_stack);
 
         right_col.append(&action_bar);
         right_col.append(&status_card);
-        right_col.append(&inspector_card);
+        right_col.append(&inspector_frame);
 
         outer.append(&left_col);
         outer.append(&right_col);
@@ -456,14 +486,16 @@ impl FlashPage {
 
         let page = Self {
             root,
-            probe_row,
+            probe_dd,
             probe_model,
+            probe_sub_lbl,
             selected_slot,
             last_probes_fp,
             selected_file,
-            file_row,
-            crc_row,
-            sha_row,
+            file_name_lbl,
+            file_meta_lbl,
+            crc_val_lbl,
+            sha_val_lbl,
             last_crc_full,
             last_sha_full,
             status_title_lbl,
@@ -479,13 +511,12 @@ impl FlashPage {
             action_widgets,
         };
 
-        // Build FlashJobConfig from native Libadwaita rows
         let build_job: Rc<dyn Fn(bool) -> Result<FlashJobConfig, String>> = {
-            let pr = preset_row.clone();
-            let ar = addr_row.clone();
-            let lr = len_row.clone();
-            let br = bank_row.clone();
-            let tr = target_cfg_row.clone();
+            let pr = preset_dd.clone();
+            let ar = addr_entry.clone();
+            let lr = len_entry.clone();
+            let br = bank_spin.clone();
+            let tr = target_cfg_entry.clone();
             let se = sw_erase.clone();
             let sv = sw_verify.clone();
             let sr = sw_reset.clone();
@@ -560,7 +591,7 @@ impl FlashPage {
 
         // Generate sample .mot
         let p_gen = page.clone();
-        let ar_gen = addr_row.clone();
+        let ar_gen = addr_entry.clone();
         let disp_gen = Rc::clone(&dispatch_op);
         let toast_gen = Rc::clone(&on_toast);
         sample_btn.connect_clicked(move |_| {
@@ -669,7 +700,7 @@ impl FlashPage {
             self.probe_model.splice(0, n, &refs);
             let clamped = prev.min(items.len().saturating_sub(1));
             self.selected_slot.set(clamped);
-            self.probe_row.set_selected(clamped as u32);
+            self.probe_dd.set_selected(clamped as u32);
         }
 
         let idx = self.selected_slot.get().min(jtags.len() - 1);
@@ -679,7 +710,7 @@ impl FlashPage {
             .vtarget_mv
             .map(|v| format!("{:.2} V", f64::from(v) / 1000.0))
             .unwrap_or_else(|| "—".into());
-        self.probe_row.set_subtitle(&format!(
+        self.probe_sub_lbl.set_label(&format!(
             "{} @ {} kHz · VTref {} · {}",
             snap.config.jtag_transport.label(),
             snap.config.jtag_tck_khz,
@@ -711,8 +742,8 @@ impl FlashPage {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or(&info.path);
-            self.file_row.set_title(fname);
-            self.file_row.set_subtitle(&format!(
+            self.file_name_lbl.set_label(fname);
+            self.file_meta_lbl.set_label(&format!(
                 "{} · {} B · 0x{:08X}–0x{:08X}",
                 info.format.label(),
                 info.payload_bytes,
@@ -721,12 +752,13 @@ impl FlashPage {
             ));
 
             let crc_s = format!("0x{:08X}", info.crc32);
-            self.crc_row.set_subtitle(&crc_s);
+            self.crc_val_lbl.set_label(&crc_s);
+            set_value_tone(&self.crc_val_lbl, "val-cyan");
             *self.last_crc_full.borrow_mut() = crc_s;
 
-            let sha_short = format!("{}…{}", &info.sha256[..16], &info.sha256[52..]);
-            self.sha_row.set_subtitle(&sha_short);
-            self.sha_row.set_tooltip_text(Some(&info.sha256));
+            let sha_short = format!("{}…{}", &info.sha256[..14], &info.sha256[52..]);
+            self.sha_val_lbl.set_label(&sha_short);
+            self.sha_val_lbl.set_tooltip_text(Some(&info.sha256));
             *self.last_sha_full.borrow_mut() = info.sha256.clone();
         }
 
@@ -735,25 +767,61 @@ impl FlashPage {
                 .map(|c| format!("0x{c:08X}"))
                 .unwrap_or_else(|| "—".into()),
         );
+        set_value_tone(
+            &self.metric_exp_crc,
+            if res.expected_crc32.is_some() {
+                "val-cyan"
+            } else {
+                "val-muted"
+            },
+        );
+
         self.metric_tgt_crc.set_label(
             &res.target_crc32
                 .map(|c| format!("0x{c:08X}"))
                 .unwrap_or_else(|| "—".into()),
         );
+        let tgt_crc_tone = match (res.expected_crc32, res.target_crc32) {
+            (Some(e), Some(t)) if e == t => "val-ok",
+            (Some(_), Some(_)) => "val-err",
+            (_, Some(_)) => "val-cyan",
+            _ => "val-muted",
+        };
+        set_value_tone(&self.metric_tgt_crc, tgt_crc_tone);
+
         if let Some(diff) = &res.verify_diff {
             self.metric_matched
                 .set_label(&format!("{} / {} B", diff.matched_bytes, diff.total_bytes));
+            set_value_tone(
+                &self.metric_matched,
+                if diff.matched_bytes == diff.total_bytes {
+                    "val-ok"
+                } else {
+                    "val-err"
+                },
+            );
         } else if res.bytes_processed > 0 {
             self.metric_matched
                 .set_label(&format!("{} B", res.bytes_processed));
+            set_value_tone(&self.metric_matched, "val-ok");
         } else {
             self.metric_matched.set_label("—");
+            set_value_tone(&self.metric_matched, "val-muted");
         }
+
         self.metric_speed.set_label(&if res.throughput_kbps > 0.0 {
             format!("{:.1} KB/s ({} ms)", res.throughput_kbps, res.duration_ms)
         } else {
             format!("{} ms", res.duration_ms)
         });
+        set_value_tone(
+            &self.metric_speed,
+            if res.throughput_kbps > 0.0 {
+                "val-amber"
+            } else {
+                "val-muted"
+            },
+        );
 
         if let Some(hex) = &res.hex_preview {
             self.hex_buffer.set_text(hex);
@@ -787,4 +855,78 @@ impl FlashPage {
         let mut end = self.log_buffer.end_iter();
         self.log_buffer.insert(&mut end, &entry);
     }
+}
+
+fn make_digest_row(
+    label: &str,
+    full_val: Rc<RefCell<String>>,
+    on_toast: Rc<dyn Fn(&str)>,
+    toast_msg: &'static str,
+) -> (gtk4::Box, gtk4::Label) {
+    let row = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(8)
+        .build();
+    let k = gtk4::Label::builder()
+        .label(label)
+        .width_chars(8)
+        .xalign(0.0)
+        .valign(gtk4::Align::Center)
+        .build();
+    k.add_css_class("field-label");
+    k.add_css_class("monospace");
+
+    let v = gtk4::Label::builder()
+        .label("—")
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk4::pango::EllipsizeMode::End)
+        .valign(gtk4::Align::Center)
+        .build();
+    v.add_css_class("caption");
+    v.add_css_class("monospace");
+    v.add_css_class("dim-label");
+
+    let copy_btn = gtk4::Button::builder()
+        .icon_name("edit-copy-symbolic")
+        .tooltip_text(format!("Copy {label}"))
+        .valign(gtk4::Align::Center)
+        .build();
+    copy_btn.add_css_class("flat");
+    copy_btn.connect_clicked(move |_| {
+        let s = full_val.borrow().clone();
+        if !s.is_empty()
+            && let Some(d) = gdk::Display::default()
+        {
+            d.clipboard().set_text(&s);
+            on_toast(toast_msg);
+        }
+    });
+
+    row.append(&k);
+    row.append(&v);
+    row.append(&copy_btn);
+    (row, v)
+}
+
+fn make_compact_switch(title: &str, initial: bool) -> (gtk4::Box, gtk4::Switch) {
+    let row = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(10)
+        .build();
+    row.add_css_class("compact-switch-row");
+
+    let lbl = gtk4::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .valign(gtk4::Align::Center)
+        .build();
+    let sw = gtk4::Switch::builder()
+        .active(initial)
+        .valign(gtk4::Align::Center)
+        .build();
+    row.append(&lbl);
+    row.append(&sw);
+    (row, sw)
 }

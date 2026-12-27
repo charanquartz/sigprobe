@@ -8,8 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Live Cairo physical IDC-10 / IDC-20 PCB connector schematic (polarization keyway notch, chamfered gold Pin-1 pad, live logic-state pad coloring, and silkscreen pin labels) in the Pinout tab.
 - Open-source community and governance suite (`LICENSE`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `CODEOWNERS`, Dependabot config, and GitHub Issue/PR templates).
 - GitHub CodeQL static analysis workflow for Rust and GitHub Actions.
+
+### Changed
+- Redesigned `sigprobe-gui` with a Precision Instrument Graphite dark theme (`#090b0f` recessed instrument wells, `#0e1116` canvas, monochrome grouped sidebar, phosphor oscilloscopes, spectrum-style frequency sweep bars, recessed terminal frames, and clickable fleet cards).
+- Replaced truncated `AdwComboRow` dropdowns in the Flash Programmer with full-width stacked inspector fields and compact toggle rows so the configuration panel fits cleanly above the fold.
+
+### Fixed
+- Fixed dark-mode initialization order by applying `ForceDark` after `AdwApplication::startup` completes.
+- Fixed empty-state fingerprint initialization so `TAP Chain (IDCODE)` and `Saved Custom Device Rules` always render cleanly on first paint.
+- Fixed literal `&amp;` rendering in `Hardware Poll Interval` and prevented disconnected `0.00 V` GND pins from highlighting as energized rails.
 
 ## [0.1.0] - 2026-12-27
 
