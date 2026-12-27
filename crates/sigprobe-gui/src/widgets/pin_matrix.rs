@@ -319,9 +319,11 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
             rounded_rect(cr, cx - 11.0, cy - 11.0, 22.0, 22.0, 3.0);
             let _ = cr.stroke();
         } else {
+            cr.new_path();
             cr.set_source_rgba(ring_col.0, ring_col.1, ring_col.2, 0.22);
             cr.arc(cx, cy, 12.0, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();
+            cr.new_path();
             cr.set_source_rgb(ring_col.0, ring_col.1, ring_col.2);
             cr.set_line_width(1.4);
             cr.arc(cx, cy, 10.5, 0.0, std::f64::consts::TAU);
@@ -329,6 +331,7 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
         }
 
         // Inner dark barrel + pin number
+        cr.new_path();
         cr.set_source_rgb(core_col.0, core_col.1, core_col.2);
         cr.arc(cx, cy, 7.2, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
@@ -384,6 +387,7 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
     let step = (w - 28.0) / items.len() as f64;
     for (i, (label, col)) in items.iter().enumerate() {
         let lx = 18.0 + (i as f64) * step;
+        cr.new_path();
         cr.set_source_rgb(col.0, col.1, col.2);
         cr.arc(lx, ly - 3.0, 3.0, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();

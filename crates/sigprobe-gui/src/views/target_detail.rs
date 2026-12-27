@@ -4,8 +4,11 @@ use crate::views::{
     set_badge_style, set_value_tone, severity_css, severity_row_css, state_css, target_accent,
     target_swatch_css, target_value_tone,
 };
+use crate::widgets::gauges::{TapChainDiagram, UartHealthChart, VoltageRailMeter};
+use crate::widgets::logic_timing::LogicTimingAnalyzer;
 use crate::widgets::pin_matrix::PinMatrix;
 use crate::widgets::signal_chart::{ClockSweepChart, SignalChart};
+use gtk4::gdk;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -38,8 +41,12 @@ pub struct TargetDetailPage {
     kpi_clock: gtk4::Label,
     kpi_ber_lat: gtk4::Label,
     kpi_flaps: gtk4::Label,
+    rail_meter: VoltageRailMeter,
     signal_chart: SignalChart,
     sweep_chart: Option<ClockSweepChart>,
+    uart_chart: Option<UartHealthChart>,
+    tap_diagram: Option<TapChainDiagram>,
+    logic_analyzer: LogicTimingAnalyzer,
     pin_hdr_lbl: gtk4::Label,
     pin_matrix: PinMatrix,
     console_view: gtk4::TextView,
@@ -224,7 +231,7 @@ impl TargetDetailPage {
         hdr_row.append(&state_badge);
         hdr_row.append(&tab_switcher);
 
-        // === Row 2: Hairline-Separated Telemetry Strip ===
+        // === Row 2: Hairline-Separated Telemetry Strip + Voltage Rail Tolerance Meter ===
         let (metric_strip, metrics) = make_metric_strip(&[
             ("SIGNAL", "0%"),
             ("TARGET RAIL", "—"),
@@ -237,6 +244,7 @@ impl TargetDetailPage {
         let kpi_clock = metrics[2].clone();
         let kpi_ber_lat = metrics[3].clone();
         let kpi_flaps = metrics[4].clone();
+        let rail_meter = VoltageRailMeter::new();
 
         // === Row 3: Compact Hardware Parameter Toolbar + Multi-Board Slot Selector ===
         let param_bar = build_param_controls_row(
@@ -259,7 +267,7 @@ impl TargetDetailPage {
 
         let charts_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .homogeneous(has_sweep)
+            .homogeneous(true)
             .spacing(12)
             .build();
         let signal_chart = SignalChart::new("SIGNAL QUALITY & RAIL SCOPE", accent);
@@ -274,6 +282,14 @@ impl TargetDetailPage {
             let sc = ClockSweepChart::new(sweep_title);
             charts_box.append(sc.widget());
             Some(sc)
+        } else {
+            None
+        };
+
+        let uart_chart = if kind == TargetKind::Renesas {
+            let uc = UartHealthChart::new();
+            charts_box.append(uc.widget());
+            Some(uc)
         } else {
             None
         };
@@ -315,11 +331,19 @@ impl TargetDetailPage {
         extra_sub_lbl.add_css_class("monospace");
         extra_sub_lbl.add_css_class("dim-label");
         let extra_hdr = make_section_header(extra_title, Some(&extra_sub_lbl));
+        let tap_diagram = if kind == TargetKind::Jtag {
+            Some(TapChainDiagram::new())
+        } else {
+            None
+        };
         let extra_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
         extra_list.add_css_class("boxed-list");
         extra_col.append(&extra_hdr);
+        if let Some(td) = &tap_diagram {
+            extra_col.append(td.widget());
+        }
         extra_col.append(&extra_list);
 
         bottom_split.append(&checks_col);
@@ -329,7 +353,12 @@ impl TargetDetailPage {
         tab_telemetry.append(&bottom_split);
 
         // =====================================================================
-        // TAB 2: Physical IDC Pinout Schematic + Live Pin Table
+        // TAB 2: Saleae-Inspired Multi-Channel Logic Timing Analyzer
+        // =====================================================================
+        let logic_analyzer = LogicTimingAnalyzer::new(kind);
+
+        // =====================================================================
+        // TAB 3: Physical IDC Pinout Schematic + Live Pin Table
         // =====================================================================
         let tab_pins = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
@@ -358,17 +387,23 @@ impl TargetDetailPage {
         tab_pins.append(pin_matrix.widget());
 
         // =====================================================================
-        // TAB 3: Interactive Hardware Terminal Console
+        // TAB 4: Interactive Hardware Terminal Console
         // =====================================================================
-        let (workbench_widget, console_view, console_buffer) =
-            build_interactive_workbench(kind, cmd_tx, Rc::clone(&selected_slot));
+        let (workbench_widget, console_view, console_buffer) = build_interactive_workbench(
+            kind,
+            cmd_tx,
+            Rc::clone(&selected_slot),
+            Rc::clone(&on_toast),
+        );
 
         inner_stack.add_titled(&tab_telemetry, Some("telemetry"), "Telemetry");
+        inner_stack.add_titled(logic_analyzer.widget(), Some("logic"), "Logic");
         inner_stack.add_titled(&tab_pins, Some("pinout"), "Pinout");
         inner_stack.add_titled(&workbench_widget, Some("console"), "Console");
 
         content.append(&hdr_row);
         content.append(&metric_strip);
+        content.append(rail_meter.widget());
         content.append(&param_bar);
         content.append(&inner_stack);
 
@@ -399,8 +434,12 @@ impl TargetDetailPage {
             kpi_clock,
             kpi_ber_lat,
             kpi_flaps,
+            rail_meter,
             signal_chart,
             sweep_chart,
+            uart_chart,
+            tap_diagram,
+            logic_analyzer,
             pin_hdr_lbl,
             pin_matrix,
             console_view,
@@ -618,11 +657,26 @@ impl TargetDetailPage {
             },
         );
 
+        let nom_mv = if snap.display_label().contains("1.8V") {
+            1800
+        } else if self.kind == TargetKind::Cheetah || snap.display_label().contains("RH850") {
+            5000
+        } else {
+            3300
+        };
+        self.rail_meter.update(snap.metrics.vtarget_mv, nom_mv);
         self.signal_chart
             .update(&snap.history_signal, &snap.history_voltage_mv);
         if let Some(sc) = &self.sweep_chart {
             sc.update(&snap.metrics.clock_sweep);
         }
+        if let Some(uc) = &self.uart_chart {
+            uc.update(snap.uart.as_ref());
+        }
+        if let Some(td) = &self.tap_diagram {
+            td.update(&snap.jtag_taps);
+        }
+        self.logic_analyzer.update(snap);
 
         if self.kind == TargetKind::Jtag {
             let hdr_title = if snap.pins.len() == 20 {
@@ -1092,6 +1146,7 @@ fn build_interactive_workbench(
     kind: TargetKind,
     cmd_tx: Sender<WorkerCommand>,
     selected_slot: Rc<Cell<usize>>,
+    on_toast: Rc<dyn Fn(&str)>,
 ) -> (gtk4::Box, gtk4::TextView, gtk4::TextBuffer) {
     let frame = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
@@ -1202,8 +1257,14 @@ fn build_interactive_workbench(
         TargetKind::Jtag => {}
     }
 
+    let copy_con_btn = gtk4::Button::builder()
+        .label("Copy")
+        .tooltip_text("Copy console transcript to clipboard")
+        .build();
+    copy_con_btn.add_css_class("flat");
     let clear_btn = gtk4::Button::builder().label("Clear").build();
     clear_btn.add_css_class("flat");
+    hdr.append(&copy_con_btn);
     hdr.append(&clear_btn);
 
     // Recessed Dark Console Output
@@ -1247,6 +1308,17 @@ fn build_interactive_workbench(
 
     let buf_clear = console_buffer.clone();
     clear_btn.connect_clicked(move |_| buf_clear.set_text(""));
+
+    let buf_copy = console_buffer.clone();
+    copy_con_btn.connect_clicked(move |_| {
+        let text = buf_copy
+            .text(&buf_copy.start_iter(), &buf_copy.end_iter(), false)
+            .to_string();
+        if let Some(d) = gdk::Display::default() {
+            d.clipboard().set_text(&text);
+            on_toast("Copied console transcript");
+        }
+    });
 
     let scroll = gtk4::ScrolledWindow::builder()
         .min_content_height(320)

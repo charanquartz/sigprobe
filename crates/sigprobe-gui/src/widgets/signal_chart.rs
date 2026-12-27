@@ -301,9 +301,11 @@ fn draw_signal_scope(
 
     // Glowing live endpoint marker
     let &(lx, ly) = sig_coords.last().unwrap_or(&(pad_l + plot_w, pad_t));
+    cr.new_path();
     cr.set_source_rgba(accent.0, accent.1, accent.2, 0.28);
     cr.arc(lx, ly, 6.5, 0.0, std::f64::consts::TAU);
     let _ = cr.fill();
+    cr.new_path();
     cr.set_source_rgb(accent.0, accent.1, accent.2);
     cr.arc(lx, ly, 3.0, 0.0, std::f64::consts::TAU);
     let _ = cr.fill();
@@ -627,9 +629,11 @@ impl MiniSparkline {
 
             // Live pulsing endpoint dot
             let &(lx, ly) = coords.last().unwrap_or(&(pad_x + pw, pad_y));
+            cr.new_path();
             cr.set_source_rgba(col.0, col.1, col.2, 0.30);
             cr.arc(lx, ly, 4.8, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();
+            cr.new_path();
             cr.set_source_rgb(col.0, col.1, col.2);
             cr.arc(lx, ly, 2.3, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();

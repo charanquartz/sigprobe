@@ -5,6 +5,8 @@
 
 Native Linux hardware diagnostics workbench (**Rust + GTK4 + Libadwaita**) and CLI for monitoring connection state, signal integrity, pin headers, and protocol health across unlimited simultaneous **JTAG/SWD probes**, **Total Phase Cheetah SPI adapters**, and **Renesas boards**.
 
+> See **[SCREENSHOTS.md](SCREENSHOTS.md)** for a full visual tour of the `v0.2.0` desktop workbench (Fleet Overview, Logic Timing Analyzer, IDC-20 PCB Pinout, Renesas Flash Sector Map, Bench Lab Soak Charts, and Command Palette).
+
 ## Capabilities
 
 - **Unlimited Multi-Board Fleet Monitoring** — Enumerate and inspect 2, 3, 6, or more simultaneously attached JTAG probes, Total Phase Cheetah SPI adapters, and Renesas boards with independent signal/voltage history, disconnect flap counters, persistent bay aliases (`~/.config/sigprobe/config.json`), and custom USB `VID:PID` device rules.
@@ -64,6 +66,7 @@ cargo run -p sigprobe-cli -- --mode sim-fleet report --format csv -o fleet.csv
 
 ## GUI Shortcuts
 
+- `Ctrl+K` — Open Quick Command Palette (views, simulator modes, probes, exports, theme)
 - `Ctrl+R` — Run active probe across all connected devices
 - `Ctrl+P` — Pause / resume live polling
 - `Ctrl+E` / `Ctrl+Shift+E` / `Ctrl+Alt+E` — Export Markdown / JSON / CSV report

@@ -788,6 +788,7 @@ fn main() -> glib::ExitCode {
             );
         }
 
+        app.set_accels_for_action("win.palette", &["<Primary>k"]);
         app.set_accels_for_action("win.probe", &["<Primary>r"]);
         app.set_accels_for_action("win.toggle-pause", &["<Primary>p"]);
         app.set_accels_for_action("win.export-md", &["<Primary>e"]);
@@ -1279,9 +1280,21 @@ fn build_ui(app: &adw::Application) {
         .action_name("win.export-md")
         .build();
 
+    let palette_content = adw::ButtonContent::builder()
+        .icon_name("system-search-symbolic")
+        .label("Ctrl+K")
+        .build();
+    let palette_btn = gtk4::Button::builder()
+        .child(&palette_content)
+        .tooltip_text("Quick Command Palette (Ctrl+K)")
+        .action_name("win.palette")
+        .build();
+    palette_btn.add_css_class("cmd-chip");
+
     content_header.pack_end(&probe_btn);
     content_header.pack_end(&pause_btn);
     content_header.pack_end(&export_btn);
+    content_header.pack_end(&palette_btn);
 
     // Bottom Instrument Telemetry Status Bar
     let status_bar = gtk4::Box::builder()
@@ -1302,7 +1315,7 @@ fn build_ui(app: &adw::Application) {
     status_left.add_css_class("dim-label");
 
     let status_right = gtk4::Label::builder()
-        .label("Ctrl+R Probe  ·  Ctrl+P Pause  ·  Ctrl+1–7 Views")
+        .label("Ctrl+K Palette  ·  Ctrl+R Probe  ·  Ctrl+P Pause  ·  Ctrl+1–7 Views")
         .build();
     status_right.add_css_class("caption");
     status_right.add_css_class("dim-label");
@@ -1357,6 +1370,7 @@ fn build_ui(app: &adw::Application) {
         &toast_overlay,
         &cmd_tx,
         &pause_btn,
+        &mode_dropdown,
         &sidebar_list,
         &nav_rows,
         on_export_md,
@@ -1522,12 +1536,23 @@ fn register_window_actions(
     toast_overlay: &adw::ToastOverlay,
     cmd_tx: &std::sync::mpsc::Sender<WorkerCommand>,
     pause_btn: &gtk4::ToggleButton,
+    mode_dropdown: &gtk4::DropDown,
     sidebar_list: &gtk4::ListBox,
     nav_rows: &[gtk4::ListBoxRow; 7],
     on_export_md: Rc<dyn Fn()>,
     on_export_json: Rc<dyn Fn()>,
     on_export_csv: Rc<dyn Fn()>,
 ) {
+    let act_palette = gio::SimpleAction::new("palette", None);
+    let win_p = window.downgrade();
+    let dd_p = mode_dropdown.clone();
+    act_palette.connect_activate(move |_, _| {
+        if let Some(w) = win_p.upgrade() {
+            open_command_palette(&w, &dd_p);
+        }
+    });
+    window.add_action(&act_palette);
+
     let act_probe = gio::SimpleAction::new("probe", None);
     let tx = cmd_tx.clone();
     let toast = toast_overlay.clone();
@@ -1592,6 +1617,226 @@ fn register_window_actions(
         }
     });
     window.add_action(&act_about);
+}
+
+fn open_command_palette(window: &adw::ApplicationWindow, mode_dropdown: &gtk4::DropDown) {
+    let dialog = adw::Dialog::builder()
+        .title("Command Palette")
+        .content_width(480)
+        .content_height(420)
+        .build();
+
+    let vbox = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(10)
+        .margin_top(14)
+        .margin_bottom(14)
+        .margin_start(14)
+        .margin_end(14)
+        .build();
+
+    let search = gtk4::SearchEntry::builder()
+        .placeholder_text("Jump to view, simulator mode, or hardware action…")
+        .hexpand(true)
+        .build();
+
+    let list = gtk4::ListBox::builder()
+        .selection_mode(gtk4::SelectionMode::Single)
+        .build();
+    list.add_css_class("boxed-list");
+
+    enum PaletteAction {
+        WinAction(&'static str),
+        Mode(u32),
+    }
+
+    let entries: Vec<(&'static str, &'static str, PaletteAction)> = vec![
+        (
+            "Run Active Hardware Probe",
+            "Ctrl+R",
+            PaletteAction::WinAction("win.probe"),
+        ),
+        (
+            "Toggle Pause / Resume Polling",
+            "Ctrl+P",
+            PaletteAction::WinAction("win.toggle-pause"),
+        ),
+        (
+            "View: Fleet Overview",
+            "Ctrl+1",
+            PaletteAction::WinAction("win.nav-0"),
+        ),
+        (
+            "View: JTAG / SWD",
+            "Ctrl+2",
+            PaletteAction::WinAction("win.nav-1"),
+        ),
+        (
+            "View: Cheetah SPI",
+            "Ctrl+3",
+            PaletteAction::WinAction("win.nav-2"),
+        ),
+        (
+            "View: Renesas Board",
+            "Ctrl+4",
+            PaletteAction::WinAction("win.nav-3"),
+        ),
+        (
+            "View: Flash Programmer",
+            "Ctrl+5",
+            PaletteAction::WinAction("win.nav-4"),
+        ),
+        (
+            "View: Bench Lab",
+            "Ctrl+6",
+            PaletteAction::WinAction("win.nav-5"),
+        ),
+        (
+            "View: Logs & Setup",
+            "Ctrl+7",
+            PaletteAction::WinAction("win.nav-6"),
+        ),
+        (
+            "Mode: Live Hardware",
+            "USB / OpenOCD",
+            PaletteAction::Mode(0),
+        ),
+        (
+            "Mode: Sim: 6-Board Lab Fleet",
+            "Simulator",
+            PaletteAction::Mode(1),
+        ),
+        (
+            "Mode: Sim: Weak JTAG Clock",
+            "Fault Sim",
+            PaletteAction::Mode(3),
+        ),
+        (
+            "Mode: Sim: Floating VTref",
+            "Fault Sim",
+            PaletteAction::Mode(4),
+        ),
+        (
+            "Mode: Sim: Cheetah MISO Stuck",
+            "Fault Sim",
+            PaletteAction::Mode(6),
+        ),
+        (
+            "Mode: Sim: Renesas UART Fault",
+            "Fault Sim",
+            PaletteAction::Mode(7),
+        ),
+        (
+            "Export Diagnostic Markdown…",
+            "Ctrl+E",
+            PaletteAction::WinAction("win.export-md"),
+        ),
+        (
+            "Export Diagnostic JSON…",
+            "Ctrl+Shift+E",
+            PaletteAction::WinAction("win.export-json"),
+        ),
+        (
+            "Export Telemetry CSV…",
+            "Ctrl+Alt+E",
+            PaletteAction::WinAction("win.export-csv"),
+        ),
+        (
+            "Theme: Dark Graphite",
+            "Appearance",
+            PaletteAction::WinAction("win.theme-dark"),
+        ),
+        (
+            "Theme: Daylight Light",
+            "Appearance",
+            PaletteAction::WinAction("win.theme-light"),
+        ),
+    ];
+
+    let row_meta: Rc<Vec<(&'static str, gtk4::ListBoxRow)>> = Rc::new(
+        entries
+            .iter()
+            .map(|(title, hint, _)| {
+                let hbox = gtk4::Box::builder()
+                    .orientation(gtk4::Orientation::Horizontal)
+                    .spacing(10)
+                    .margin_top(7)
+                    .margin_bottom(7)
+                    .margin_start(10)
+                    .margin_end(10)
+                    .build();
+                let t = gtk4::Label::builder()
+                    .label(*title)
+                    .xalign(0.0)
+                    .hexpand(true)
+                    .build();
+                let h = crate::views::make_badge(hint, "badge-neutral");
+                hbox.append(&t);
+                hbox.append(&h);
+                let r = gtk4::ListBoxRow::builder().child(&hbox).build();
+                list.append(&r);
+                (*title, r)
+            })
+            .collect(),
+    );
+
+    let actions_rc = Rc::new(entries);
+    let win_run = window.clone();
+    let dd_run = mode_dropdown.clone();
+    let dlg_run = dialog.clone();
+    let acts_row = Rc::clone(&actions_rc);
+    list.connect_row_activated(move |_, row| {
+        let idx = row.index() as usize;
+        if let Some((_, _, act)) = acts_row.get(idx) {
+            match act {
+                PaletteAction::WinAction(name) => {
+                    let _ = gtk4::prelude::WidgetExt::activate_action(&win_run, name, None);
+                }
+                PaletteAction::Mode(m) => dd_run.set_selected(*m),
+            }
+        }
+        dlg_run.close();
+    });
+
+    let meta_flt = Rc::clone(&row_meta);
+    let list_flt = list.clone();
+    search.connect_search_changed(move |entry| {
+        let q = entry.text().trim().to_ascii_lowercase();
+        let mut first_vis = None;
+        for (title, row) in meta_flt.iter() {
+            let show = q.is_empty() || title.to_ascii_lowercase().contains(&q);
+            row.set_visible(show);
+            if show && first_vis.is_none() {
+                first_vis = Some(row.clone());
+            }
+        }
+        if let Some(r) = first_vis {
+            list_flt.select_row(Some(&r));
+        }
+    });
+
+    let list_ent = list.clone();
+    search.connect_activate(move |_| {
+        if let Some(row) = list_ent.selected_row() {
+            row.emit_activate();
+        }
+    });
+
+    if let Some((_, first)) = row_meta.first() {
+        list.select_row(Some(first));
+    }
+
+    let scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vexpand(true)
+        .child(&list)
+        .build();
+
+    vbox.append(&search);
+    vbox.append(&scroll);
+    dialog.set_child(Some(&vbox));
+    dialog.present(Some(window));
+    search.grab_focus();
 }
 
 fn open_save_dialog(

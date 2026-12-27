@@ -349,7 +349,7 @@ impl LogsPage {
         udev_view.add_css_class("console-view");
 
         let udev_scroll = gtk4::ScrolledWindow::builder()
-            .min_content_height(240)
+            .min_content_height(268)
             .child(&udev_view)
             .build();
 

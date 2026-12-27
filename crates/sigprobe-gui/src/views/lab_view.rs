@@ -3,6 +3,7 @@ use crate::views::{
     clear_listbox, diff_css, make_badge, make_plain_row, make_section_header, make_stacked_field,
     set_badge_style,
 };
+use crate::widgets::gauges::SoakStatsChart;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -27,6 +28,7 @@ pub struct LabPage {
     soak_status_lbl: gtk4::Label,
     soak_start_btn: gtk4::Button,
     soak_stop_btn: gtk4::Button,
+    soak_chart: SoakStatsChart,
     soak_list: gtk4::ListBox,
     last_soak_fp: Rc<RefCell<String>>,
     baseline_state: Rc<RefCell<Option<GoldenBaseline>>>,
@@ -136,12 +138,14 @@ impl LabPage {
             toast_stop("Soak stopped");
         });
 
+        let soak_chart = SoakStatsChart::new();
         let soak_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .build();
         soak_list.add_css_class("boxed-list");
 
         left_col.append(&soak_panel);
+        left_col.append(soak_chart.widget());
         left_col.append(&make_section_header(
             "CHANNEL STABILITY METRICS",
             None::<&gtk4::Widget>,
@@ -249,6 +253,7 @@ impl LabPage {
             soak_status_lbl,
             soak_start_btn,
             soak_stop_btn,
+            soak_chart,
             soak_list,
             last_soak_fp: Rc::new(RefCell::new("__init__".to_string())),
             baseline_state,
@@ -403,6 +408,7 @@ impl LabPage {
             return;
         }
         *self.last_soak_fp.borrow_mut() = fp;
+        self.soak_chart.update(&s.devices);
 
         clear_listbox(&self.soak_list);
         if s.devices.is_empty() {
@@ -435,7 +441,7 @@ impl LabPage {
             let row = make_plain_row(
                 &format!("{} [{}]", d.label, d.kind.short_name()),
                 &format!(
-                    "Pass {} · Degr {} · Fail {}  │  Min/Avg/Max {}% / {:.1}% / {}%  │  p95 {:.1} ms  │  Flaps {}",
+                    "Pass {} · Degr {} · Fail {} │ Range {}/{:.0}/{}% │ p95 {:.1} ms │ Flaps {}",
                     d.pass_cycles,
                     d.degraded_cycles,
                     d.fail_cycles,
