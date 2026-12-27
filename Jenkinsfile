@@ -1,5 +1,5 @@
 // Jenkinsfile — SigProbe CI/CD & Linux Artifact Publisher
-// Builds, lints, tests, packages (.tar.gz + .deb + SHA256SUMS), and archives release artifacts.
+// PRs run fast lint + test checks; main & tags build, smoke-test, package (.tar.gz + .deb + SHA256SUMS), and archive artifacts.
 
 pipeline {
     agent any
@@ -14,12 +14,13 @@ pipeline {
         timestamps()
         ansiColor('xterm')
         timeout(time: 20, unit: 'MINUTES')
-        disableConcurrentBuilds()
+        disableConcurrentBuilds(abortPrevious: true)
     }
 
     environment {
         CARGO_TERM_COLOR = 'always'
         RUST_BACKTRACE   = '1'
+        CARGO_TARGET_DIR = "${env.HOME}/.cache/sigprobe-target"
         DIST_DIR         = 'dist'
     }
 
@@ -29,6 +30,7 @@ pipeline {
                 sh '''
                     set -euo pipefail
                     export PATH="$HOME/.cargo/bin:$PATH"
+                    mkdir -p "${CARGO_TARGET_DIR}"
                     rustc --version
                     cargo --version
                     pkg-config --modversion gtk4 libadwaita-1
@@ -60,31 +62,44 @@ pipeline {
         }
 
         stage('Build Release Binaries') {
+            when {
+                anyOf {
+                    branch 'main'
+                    buildingTag()
+                }
+            }
             steps {
                 sh '''
                     set -euo pipefail
                     export PATH="$HOME/.cargo/bin:$PATH"
                     cargo build --release --workspace
-                    ls -lh target/release/sigprobe target/release/sigprobe-cli
+                    ls -lh "${CARGO_TARGET_DIR}/release/sigprobe" "${CARGO_TARGET_DIR}/release/sigprobe-cli"
                 '''
             }
         }
 
         stage('CLI Smoke & Multi-Board Verification') {
+            when {
+                anyOf {
+                    branch 'main'
+                    buildingTag()
+                }
+            }
             steps {
                 sh '''
                     set -euo pipefail
-                    ./target/release/sigprobe-cli --mode sim-fleet check
-                    ./target/release/sigprobe-cli --mode sim-fleet soak --cycles 3 --interval-ms 10
-                    ./target/release/sigprobe-cli --mode sim-nominal spi-xfer "9F 00 00 00"
-                    ./target/release/sigprobe-cli --mode sim-nominal openocd-cmd "scan_chain"
-                    ./target/release/sigprobe-cli --mode sim-nominal uart-cmd "bdinfo"
-                    ./target/release/sigprobe-cli --mode sim-fleet flash generate-sample /tmp/sigprobe-ci.mot --len 4K
-                    ./target/release/sigprobe-cli --mode sim-fleet flash inspect /tmp/sigprobe-ci.mot
-                    ./target/release/sigprobe-cli --mode sim-fleet flash write /tmp/sigprobe-ci.mot
-                    ./target/release/sigprobe-cli --mode sim-fleet flash erase --len 4K
+                    CLI="${CARGO_TARGET_DIR}/release/sigprobe-cli"
+                    "${CLI}" --mode sim-fleet check
+                    "${CLI}" --mode sim-fleet soak --cycles 3 --interval-ms 10
+                    "${CLI}" --mode sim-nominal spi-xfer "9F 00 00 00"
+                    "${CLI}" --mode sim-nominal openocd-cmd "scan_chain"
+                    "${CLI}" --mode sim-nominal uart-cmd "bdinfo"
+                    "${CLI}" --mode sim-fleet flash generate-sample /tmp/sigprobe-ci.mot --len 4K
+                    "${CLI}" --mode sim-fleet flash inspect /tmp/sigprobe-ci.mot
+                    "${CLI}" --mode sim-fleet flash write /tmp/sigprobe-ci.mot
+                    "${CLI}" --mode sim-fleet flash erase --len 4K
                     rm -f /tmp/sigprobe-ci.mot
-                    ./target/release/sigprobe-cli --mode sim-fleet report --format csv > /tmp/sigprobe-smoke.csv
+                    "${CLI}" --mode sim-fleet report --format csv > /tmp/sigprobe-smoke.csv
                     test "$(wc -l < /tmp/sigprobe-smoke.csv)" -eq 7
                     rm -f /tmp/sigprobe-smoke.csv
                 '''
@@ -92,18 +107,25 @@ pipeline {
         }
 
         stage('Package Linux Artifacts (.tar.gz & .deb)') {
+            when {
+                anyOf {
+                    branch 'main'
+                    buildingTag()
+                }
+            }
             steps {
                 sh '''
                     set -euo pipefail
                     VERSION="$(awk -F'"' '/^version *=/{print $2; exit}' Cargo.toml)"
                     ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
                     BUNDLE="sigprobe-${VERSION}-linux-x86_64"
+                    REL="${CARGO_TARGET_DIR}/release"
 
                     rm -rf "${DIST_DIR}"
                     mkdir -p "${DIST_DIR}/${BUNDLE}/assets"
 
-                    install -m 0755 target/release/sigprobe "${DIST_DIR}/${BUNDLE}/sigprobe"
-                    install -m 0755 target/release/sigprobe-cli "${DIST_DIR}/${BUNDLE}/sigprobe-cli"
+                    install -m 0755 "${REL}/sigprobe" "${DIST_DIR}/${BUNDLE}/sigprobe"
+                    install -m 0755 "${REL}/sigprobe-cli" "${DIST_DIR}/${BUNDLE}/sigprobe-cli"
                     install -m 0644 README.md BUILD.md "${DIST_DIR}/${BUNDLE}/"
                     install -m 0644 assets/99-sigprobe.rules "${DIST_DIR}/${BUNDLE}/assets/"
                     install -m 0644 assets/in.cqrtz.SigProbe.desktop "${DIST_DIR}/${BUNDLE}/assets/"
@@ -121,8 +143,8 @@ pipeline {
                             "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps" \
                             "${DEB_ROOT}/usr/lib/udev/rules.d"
 
-                        install -m 0755 target/release/sigprobe "${DEB_ROOT}/usr/bin/sigprobe"
-                        install -m 0755 target/release/sigprobe-cli "${DEB_ROOT}/usr/bin/sigprobe-cli"
+                        install -m 0755 "${REL}/sigprobe" "${DEB_ROOT}/usr/bin/sigprobe"
+                        install -m 0755 "${REL}/sigprobe-cli" "${DEB_ROOT}/usr/bin/sigprobe-cli"
                         install -m 0644 assets/in.cqrtz.SigProbe.desktop "${DEB_ROOT}/usr/share/applications/"
                         install -m 0644 assets/in.cqrtz.SigProbe.svg "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps/"
                         install -m 0644 assets/99-sigprobe.rules "${DEB_ROOT}/usr/lib/udev/rules.d/"
