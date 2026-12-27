@@ -1,8 +1,8 @@
-# SigProbe Screenshots (`v0.0.2`)
+# SigProbe Screenshots (`v0.2.0`)
 
 Visual tour of the **SigProbe** native Linux hardware diagnostics workbench (**Rust + GTK4 + Libadwaita**) rendered in the Precision Instrument Graphite theme.
 
-> Every screenshot below was captured directly from `sigprobe v0.0.2` at `1440×900` using the built-in **6-Board Lab Fleet** simulator and **Live Hardware** mode.
+> Every screenshot below was captured directly from `sigprobe` at `1440×900` using the built-in **6-Board Lab Fleet** simulator and **Live Hardware** mode.
 
 ## Contents
 

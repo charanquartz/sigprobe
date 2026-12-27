@@ -5,7 +5,7 @@ All notable changes to **SigProbe** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.0.2] - 2026-12-27
+## [0.2.0] - 2026-12-27
 
 ### Added
 - **Fleet Overview Visual Telemetry Deck** — Radial Fleet Health arc gauge (`0–100%`), stacked diagnostic check distribution bar, poll latency & USB flap metrics, channel signal comparison bar matrix, and live USB bus power draw (`mA BUS`) badge.
@@ -44,5 +44,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Built-in 6-board lab fleet simulator (`--mode sim-fleet`, `--mode sim-nominal`) for hardware-free testing and CI verification.
 - Linux release packaging (`.tar.gz`, `.deb`, and `SHA256SUMS.txt`), GNOME desktop integration, and non-root `99-sigprobe.rules` udev rules.
 
-[0.0.2]: https://github.com/charanquartz/sigprobe/releases/tag/v0.0.2
+[0.2.0]: https://github.com/charanquartz/sigprobe/releases/tag/v0.2.0
 [0.1.0]: https://github.com/charanquartz/sigprobe/releases/tag/v0.1.0

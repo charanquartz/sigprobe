@@ -5,7 +5,7 @@
 
 Native Linux hardware diagnostics workbench (**Rust + GTK4 + Libadwaita**) and CLI for monitoring connection state, signal integrity, pin headers, and protocol health across unlimited simultaneous **JTAG/SWD probes**, **Total Phase Cheetah SPI adapters**, and **Renesas boards**.
 
-> See **[SCREENSHOTS.md](SCREENSHOTS.md)** for a full visual tour of the `v0.0.2` desktop workbench (Fleet Overview, Logic Timing Analyzer, IDC-20 PCB Pinout, Renesas Flash Sector Map, Bench Lab Soak Charts, and Command Palette).
+> See **[SCREENSHOTS.md](SCREENSHOTS.md)** for a full visual tour of the `v0.2.0` desktop workbench (Fleet Overview, Logic Timing Analyzer, IDC-20 PCB Pinout, Renesas Flash Sector Map, Bench Lab Soak Charts, and Command Palette).
 
 ## Capabilities
 
