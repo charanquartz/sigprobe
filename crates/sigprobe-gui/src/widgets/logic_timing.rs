@@ -84,7 +84,7 @@ impl LogicTimingAnalyzer {
         hdr.append(&freeze_btn);
 
         let area = gtk4::DrawingArea::builder()
-            .content_height(360)
+            .content_height(380)
             .hexpand(true)
             .vexpand(true)
             .build();
@@ -213,8 +213,8 @@ fn draw_logic_waveform(
         )
     };
 
-    let gutter_w = 112.0;
-    let ruler_h = 26.0;
+    let gutter_w = 122.0;
+    let ruler_h = 28.0;
     let plot_w = (w - gutter_w - 14.0).max(80.0);
     let plot_h = (h - ruler_h - 14.0).max(100.0);
 
@@ -254,7 +254,7 @@ fn draw_logic_waveform(
         cairo::FontSlant::Normal,
         cairo::FontWeight::Normal,
     );
-    cr.set_font_size(9.0);
+    cr.set_font_size(11.0);
     for i in 0..=divs {
         let x = (gutter_w + plot_w * (i as f64 / divs as f64)).round() + 0.5;
         cr.set_source_rgba(grid_col.0, grid_col.1, grid_col.2, grid_col.3);
@@ -270,7 +270,7 @@ fn draw_logic_waveform(
                 format!("{t_us:.1}µs")
             };
             cr.set_source_rgba(muted.0, muted.1, muted.2, muted.3);
-            cr.move_to(x + 4.0, 17.0);
+            cr.move_to(x + 4.0, 18.0);
             let _ = cr.show_text(&lbl);
         }
     }
@@ -296,8 +296,8 @@ fn draw_logic_waveform(
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(9.0);
-    cr.move_to(trig_x - 8.0, 16.0);
+    cr.set_font_size(11.0);
+    cr.move_to(trig_x - 8.0, 18.0);
     let _ = cr.show_text(trig_sym);
 
     let present = snap.map(|s| s.state.is_present()).unwrap_or(false);
@@ -371,14 +371,14 @@ fn draw_logic_waveform(
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.0);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(muted.0, muted.1, muted.2, 0.85);
-        cr.move_to(12.0, ly + lane_h * 0.42);
+        cr.move_to(12.0, ly + lane_h * 0.40);
         let _ = cr.show_text(ch_id);
 
-        cr.set_font_size(10.5);
+        cr.set_font_size(11.5);
         cr.set_source_rgba(fg.0, fg.1, fg.2, 0.95);
-        cr.move_to(12.0, ly + lane_h * 0.62);
+        cr.move_to(12.0, ly + lane_h * 0.64);
         let _ = cr.show_text(ch_name);
 
         if !present {
@@ -535,27 +535,27 @@ fn draw_logic_waveform(
 
         for (f0, f1, text, err) in overlays {
             let ox = gutter_w + plot_w * f0;
-            let ow = (plot_w * (f1 - f0)).max(60.0);
+            let ow = (plot_w * (f1 - f0)).max(68.0);
             let pcol = if err { (0.973, 0.3176, 0.286) } else { col };
             cr.set_source_rgba(pcol.0, pcol.1, pcol.2, if err { 0.22 } else { 0.14 });
-            rounded_rect(cr, ox, y_pkt - 9.0, ow, 16.0, 4.0);
+            rounded_rect(cr, ox, y_pkt - 11.0, ow, 20.0, 4.0);
             let _ = cr.fill();
             cr.set_source_rgba(pcol.0, pcol.1, pcol.2, 0.60);
             cr.set_line_width(0.9);
-            rounded_rect(cr, ox + 0.5, y_pkt - 8.5, ow - 1.0, 15.0, 4.0);
+            rounded_rect(cr, ox + 0.5, y_pkt - 10.5, ow - 1.0, 19.0, 4.0);
             let _ = cr.stroke();
 
             cr.save().ok();
-            cr.rectangle(ox + 4.0, y_pkt - 9.0, ow - 8.0, 16.0);
+            cr.rectangle(ox + 4.0, y_pkt - 11.0, ow - 8.0, 20.0);
             cr.clip();
             cr.select_font_face(
                 "monospace",
                 cairo::FontSlant::Normal,
                 cairo::FontWeight::Bold,
             );
-            cr.set_font_size(8.5);
+            cr.set_font_size(11.0);
             cr.set_source_rgb(pcol.0, pcol.1, pcol.2);
-            cr.move_to(ox + 6.0, y_pkt + 2.0);
+            cr.move_to(ox + 7.0, y_pkt + 3.0);
             let _ = cr.show_text(text);
             cr.restore().ok();
         }
@@ -564,11 +564,11 @@ fn draw_logic_waveform(
     if !present {
         let msg = "NO SIGNAL — CONNECT HARDWARE PROBE OR SELECT A SIMULATOR PROFILE";
         cr.select_font_face(
-            "monospace",
+            "sans-serif",
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(10.0);
+        cr.set_font_size(11.0);
         if let Ok(ext) = cr.text_extents(msg) {
             let px = gutter_w + ((plot_w - ext.width()) * 0.5).max(16.0);
             let py = ruler_h + plot_h * 0.5;

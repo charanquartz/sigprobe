@@ -95,6 +95,7 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
             let mut monitor = BenchMonitor::with_config(FaultProfile::LiveHardware, cfg_for_thread);
             let mut virtual_flash = VirtualFlashStore::default();
             let mut paused = false;
+            let mut usb_fp = usb_fingerprint();
 
             let mut last_snap = monitor.sample(false);
             let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
@@ -464,8 +465,13 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                         } else {
                             poll_interval
                         };
+                        // Hotplug: resample as soon as the USB device list changes
+                        // instead of waiting for the next poll tick.
+                        let fp = usb_fingerprint();
+                        let hotplug = fp != usb_fp && !monitor.mode().is_simulated();
+                        usb_fp = fp;
                         if (!paused || monitor.soak_running())
-                            && last_poll.elapsed() >= effective_interval
+                            && (hotplug || last_poll.elapsed() >= effective_interval)
                         {
                             last_snap = monitor.sample(monitor.soak_running());
                             if evt_tx
@@ -484,4 +490,17 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
         .expect("spawn sigprobe background worker thread");
 
     (cmd_tx, evt_rx, initial_cfg)
+}
+
+/// Cheap change detector for the USB bus: sorted sysfs device names (no device I/O).
+fn usb_fingerprint() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir("/sys/bus/usb/devices")
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
 }

@@ -1,23 +1,36 @@
 use crate::app::WorkerCommand;
 use crate::views::{
-    make_badge, make_metric_strip, make_section_header, make_stacked_field, set_badge_style,
-    set_value_tone,
+    clear_listbox, make_badge, make_metric_strip, make_plain_row, make_section_header,
+    make_stacked_field, set_badge_style, set_value_tone,
 };
 use crate::widgets::flash_map::FlashMemoryMap;
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
+use libadwaita::prelude::{ActionRowExt, AlertDialogExt};
 use sigprobe_core::flasher::{
-    FlashJobConfig, FlashOpKind, FlashOpResult, RenesasFlashPreset, generate_sample_srec,
-    parse_byte_length, parse_u64_addr,
+    FlashJobConfig, FlashOpKind, FlashOpResult, RenesasFlashPreset, check_expected_hashes,
+    diff_firmware_files, generate_sample_srec, inspect_firmware_file, parse_byte_length,
+    parse_u64_addr,
 };
 use sigprobe_core::model::{BenchSnapshot, TargetKind};
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
+
+#[derive(Clone)]
+struct FlashHistoryEntry {
+    op_label: String,
+    ok: bool,
+    bytes: usize,
+    crc32: Option<u32>,
+    duration_ms: u64,
+    time_hms: String,
+}
 
 #[derive(Clone)]
 pub struct FlashPage {
@@ -26,6 +39,7 @@ pub struct FlashPage {
     probe_model: gtk4::StringList,
     probe_sub_lbl: gtk4::Label,
     selected_slot: Rc<Cell<usize>>,
+    live_mode: Rc<Cell<bool>>,
     last_probes_fp: Rc<RefCell<String>>,
     selected_file: Rc<RefCell<Option<PathBuf>>>,
     file_name_lbl: gtk4::Label,
@@ -49,6 +63,10 @@ pub struct FlashPage {
     log_view: gtk4::TextView,
     log_buffer: gtk4::TextBuffer,
     hex_buffer: gtk4::TextBuffer,
+    history_list: gtk4::ListBox,
+    recent_history: Rc<RefCell<VecDeque<FlashHistoryEntry>>>,
+    sample_btn: gtk4::Button,
+    write_btn: gtk4::Button,
     action_widgets: Vec<gtk4::Widget>,
 }
 
@@ -71,10 +89,10 @@ impl FlashPage {
         let outer = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .spacing(16)
-            .margin_top(16)
-            .margin_bottom(20)
-            .margin_start(20)
-            .margin_end(20)
+            .margin_top(12)
+            .margin_bottom(14)
+            .margin_start(18)
+            .margin_end(18)
             .build();
 
         // =====================================================================
@@ -82,14 +100,14 @@ impl FlashPage {
         // =====================================================================
         let left_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(10)
-            .width_request(376)
+            .spacing(8)
+            .width_request(396)
             .build();
 
         // --- Panel 1: Target & Memory Map ---
         let target_panel = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(10)
+            .spacing(7)
             .build();
         target_panel.add_css_class("panel-surface");
         target_panel.append(&make_section_header(
@@ -214,7 +232,7 @@ impl FlashPage {
         // --- Panel 2: Firmware Image & Checksums ---
         let image_panel = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(8)
+            .spacing(6)
             .build();
         image_panel.add_css_class("panel-surface");
 
@@ -226,7 +244,7 @@ impl FlashPage {
 
         let browse_btn = gtk4::Button::builder()
             .label("Browse…")
-            .tooltip_text("Select .mot, .srec, .hex, .bin, or .elf firmware image")
+            .tooltip_text("Select .mot, .srec, .hex, .bin, .elf, or .uf2 firmware image")
             .build();
         browse_btn.add_css_class("cmd-chip");
 
@@ -237,10 +255,69 @@ impl FlashPage {
         sample_btn.add_css_class("cmd-chip");
 
         let reinspect_btn = gtk4::Button::builder()
-            .icon_name("view-refresh-symbolic")
+            .label("Re-inspect")
             .tooltip_text("Re-parse image and verify file checksums")
             .build();
-        reinspect_btn.add_css_class("flat");
+        reinspect_btn.add_css_class("cmd-chip");
+
+        // Compact golden Hash Gate popover (zero extra vertical space in left column)
+        let hash_pop_box = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(8)
+            .margin_top(10)
+            .margin_bottom(10)
+            .margin_start(10)
+            .margin_end(10)
+            .width_request(300)
+            .build();
+        let expect_crc_entry = gtk4::Entry::builder()
+            .placeholder_text("e.g. E0719F18 (optional)")
+            .build();
+        expect_crc_entry.add_css_class("monospace");
+        let expect_sha_entry = gtk4::Entry::builder()
+            .placeholder_text("64-char SHA-256 hex (optional)")
+            .build();
+        expect_sha_entry.add_css_class("monospace");
+        let hash_clear_btn = gtk4::Button::builder()
+            .label("Clear Expected Hashes")
+            .halign(gtk4::Align::End)
+            .build();
+        hash_clear_btn.add_css_class("flat");
+        hash_pop_box.append(&make_stacked_field(
+            "EXPECTED CRC-32 GATE",
+            &expect_crc_entry,
+        ));
+        hash_pop_box.append(&make_stacked_field(
+            "EXPECTED SHA-256 GATE",
+            &expect_sha_entry,
+        ));
+        hash_pop_box.append(&hash_clear_btn);
+        let hash_pop = gtk4::Popover::builder().child(&hash_pop_box).build();
+        let hash_gate_btn = gtk4::MenuButton::builder()
+            .label("Hash Gate")
+            .popover(&hash_pop)
+            .tooltip_text("Refuse Write/Verify unless image matches expected CRC-32 or SHA-256")
+            .build();
+        hash_gate_btn.add_css_class("cmd-chip");
+
+        let hg_ref1 = hash_gate_btn.clone();
+        let sha_ref1 = expect_sha_entry.clone();
+        expect_crc_entry.connect_changed(move |e| {
+            let active = !e.text().trim().is_empty() || !sha_ref1.text().trim().is_empty();
+            hg_ref1.set_label(if active { "Hash Set" } else { "Hash Gate" });
+        });
+        let hg_ref2 = hash_gate_btn.clone();
+        let crc_ref2 = expect_crc_entry.clone();
+        expect_sha_entry.connect_changed(move |e| {
+            let active = !e.text().trim().is_empty() || !crc_ref2.text().trim().is_empty();
+            hg_ref2.set_label(if active { "Hash Set" } else { "Hash Gate" });
+        });
+        let crc_clr = expect_crc_entry.clone();
+        let sha_clr = expect_sha_entry.clone();
+        hash_clear_btn.connect_clicked(move |_| {
+            crc_clr.set_text("");
+            sha_clr.set_text("");
+        });
 
         img_btns.append(&browse_btn);
         img_btns.append(&sample_btn);
@@ -255,7 +332,7 @@ impl FlashPage {
             .build();
         file_name_lbl.add_css_class("heading");
         let file_meta_lbl = gtk4::Label::builder()
-            .label("Supports .mot / .srec, Intel HEX, BIN, ELF")
+            .label("Supports .mot / .srec, Intel HEX, BIN, ELF, UF2")
             .xalign(0.0)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
@@ -269,6 +346,8 @@ impl FlashPage {
             Rc::clone(&on_toast),
             "Copied CRC-32 checksum",
         );
+        // Place Hash Gate directly alongside the CRC-32 readout it checks
+        crc_row.append(&hash_gate_btn);
         let (sha_row, sha_val_lbl) = make_digest_row(
             "SHA-256",
             Rc::clone(&last_sha_full),
@@ -301,9 +380,36 @@ impl FlashPage {
         opts_panel.append(&r_verify);
         opts_panel.append(&r_reset);
 
+        // --- Panel 4: Recent Flash Operations History (last 5 runs with CRC & time) ---
+        let history_panel = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(8)
+            .vexpand(true)
+            .build();
+        history_panel.add_css_class("panel-surface");
+        history_panel.append(&make_section_header(
+            "RECENT OPERATIONS",
+            None::<&gtk4::Widget>,
+        ));
+
+        let history_list = gtk4::ListBox::builder()
+            .selection_mode(gtk4::SelectionMode::None)
+            .build();
+        history_list.add_css_class("boxed-list");
+        let empty_hist = make_plain_row(
+            "No flash operations yet",
+            "Last 5 flash, verify, erase, and readback runs appear here.",
+        );
+        history_list.append(&empty_hist);
+        history_panel.append(&history_list);
+
+        let recent_history: Rc<RefCell<VecDeque<FlashHistoryEntry>>> =
+            Rc::new(RefCell::new(VecDeque::with_capacity(5)));
+
         left_col.append(&target_panel);
         left_col.append(&image_panel);
         left_col.append(&opts_panel);
+        left_col.append(&history_panel);
 
         // =====================================================================
         // RIGHT WORKSPACE: Command Bar, Telemetry Strip & Recessed Log/Hex View
@@ -334,9 +440,14 @@ impl FlashPage {
         let verify_btn = gtk4::Button::builder().label("Verify").build();
         let blank_btn = gtk4::Button::builder().label("Blank Check").build();
         let read_btn = gtk4::Button::builder().label("Readback…").build();
+        let diff_btn = gtk4::Button::builder()
+            .label("Diff…")
+            .tooltip_text("Compare loaded firmware against a second image or readback dump")
+            .build();
         linked_ops.append(&verify_btn);
         linked_ops.append(&blank_btn);
         linked_ops.append(&read_btn);
+        linked_ops.append(&diff_btn);
 
         let bar_spacer = gtk4::Box::builder().hexpand(true).build();
 
@@ -467,7 +578,7 @@ impl FlashPage {
         let log_view = gtk4::TextView::builder()
             .editable(false)
             .monospace(true)
-            .wrap_mode(gtk4::WrapMode::WordChar)
+            .wrap_mode(gtk4::WrapMode::None)
             .top_margin(12)
             .bottom_margin(12)
             .left_margin(14)
@@ -505,6 +616,7 @@ impl FlashPage {
         );
         log_buffer.set_text("Flasher ready. Switch header mode to 'Sim: 6-Board Lab Fleet' to test full Erase -> Write -> Verify -> Readback in virtual Renesas flash.\n\n");
         let log_scroll = gtk4::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk4::PolicyType::Automatic)
             .min_content_height(320)
             .vexpand(true)
             .child(&log_view)
@@ -513,6 +625,7 @@ impl FlashPage {
         let hex_view = gtk4::TextView::builder()
             .editable(false)
             .monospace(true)
+            .wrap_mode(gtk4::WrapMode::None)
             .top_margin(12)
             .bottom_margin(12)
             .left_margin(14)
@@ -522,6 +635,7 @@ impl FlashPage {
         let hex_buffer = hex_view.buffer();
         hex_buffer.set_text("Inspect a firmware image or run Readback to view 16-byte aligned Hex + ASCII memory rows.\n");
         let hex_scroll = gtk4::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk4::PolicyType::Automatic)
             .min_content_height(320)
             .vexpand(true)
             .child(&hex_view)
@@ -604,10 +718,12 @@ impl FlashPage {
             verify_btn.clone().upcast(),
             blank_btn.clone().upcast(),
             read_btn.clone().upcast(),
+            diff_btn.clone().upcast(),
             erase_menu_btn.clone().upcast(),
             reinspect_btn.clone().upcast(),
         ];
 
+        let live_mode = Rc::new(Cell::new(false));
         let page = Self {
             root,
             probe_dd,
@@ -628,6 +744,7 @@ impl FlashPage {
             flash_map,
             last_base_addr,
             last_bank_len,
+            live_mode: Rc::clone(&live_mode),
             full_hex_text,
             metric_exp_crc,
             metric_tgt_crc,
@@ -637,6 +754,10 @@ impl FlashPage {
             log_view,
             log_buffer,
             hex_buffer,
+            history_list,
+            recent_history,
+            sample_btn: sample_btn.clone(),
+            write_btn: write_btn.clone(),
             action_widgets,
         };
 
@@ -671,11 +792,13 @@ impl FlashPage {
             })
         };
 
-        let dispatch_op: Rc<dyn Fn(FlashOpKind, bool, Option<PathBuf>)> = {
+        let dispatch_raw: Rc<dyn Fn(FlashOpKind, bool, Option<PathBuf>)> = {
             let p_self = page.clone();
             let tx = cmd_tx.clone();
             let bj = Rc::clone(&build_job);
             let toast = Rc::clone(&on_toast);
+            let crc_gate = expect_crc_entry.clone();
+            let sha_gate = expect_sha_entry.clone();
             Rc::new(
                 move |op: FlashOpKind, full_erase: bool, out_path: Option<PathBuf>| {
                     let job = match bj(full_erase) {
@@ -686,6 +809,31 @@ impl FlashPage {
                         }
                     };
                     let img = p_self.selected_file.borrow().clone();
+                    // Enforce golden hash gate before sending Write/Verify to worker
+                    if matches!(op, FlashOpKind::Write | FlashOpKind::Verify) {
+                        let exp_crc = crc_gate.text().trim().to_string();
+                        let exp_sha = sha_gate.text().trim().to_string();
+                        if !exp_crc.is_empty() || !exp_sha.is_empty() {
+                            let Some(ref img_path) = img else {
+                                toast("Load a firmware image first to check expected hash");
+                                return;
+                            };
+                            let gate_res = inspect_firmware_file(img_path, job.base_address)
+                                .and_then(|parsed| {
+                                    check_expected_hashes(
+                                        &parsed.info,
+                                        (!exp_crc.is_empty()).then_some(exp_crc.as_str()),
+                                        (!exp_sha.is_empty()).then_some(exp_sha.as_str()),
+                                    )
+                                });
+                            if let Err(e) = gate_res {
+                                set_badge_style(&p_self.status_badge, "HASH FAIL", "badge-err");
+                                p_self.status_title_lbl.set_label(&format!("Blocked: {e}"));
+                                toast(&format!("Hash gate failed: {e}"));
+                                return;
+                            }
+                        }
+                    }
                     p_self.last_base_addr.set(job.base_address);
                     p_self.last_bank_len.set(job.length as u64);
                     p_self.set_busy(op);
@@ -700,13 +848,54 @@ impl FlashPage {
             )
         };
 
+        // Destructive operations on a real probe get an explicit confirmation first.
+        let dispatch_op: Rc<dyn Fn(FlashOpKind, bool, Option<PathBuf>)> = {
+            let raw = Rc::clone(&dispatch_raw);
+            let live = Rc::clone(&live_mode);
+            let win = window.clone();
+            let bj = Rc::clone(&build_job);
+            Rc::new(move |op, full_erase, out_path| {
+                let destructive = matches!(op, FlashOpKind::Erase | FlashOpKind::Write);
+                if !destructive || !live.get() {
+                    raw(op, full_erase, out_path);
+                    return;
+                }
+                let what = match (op, full_erase) {
+                    (FlashOpKind::Erase, true) => "erase the ENTIRE flash bank".to_string(),
+                    (FlashOpKind::Erase, false) => match bj(false) {
+                        Ok(j) => format!("erase {} bytes at 0x{:08X}", j.length, j.base_address),
+                        Err(_) => "erase the configured range".to_string(),
+                    },
+                    _ => "program the selected image".to_string(),
+                };
+                let dialog = adw::AlertDialog::new(
+                    Some("Modify target flash?"),
+                    Some(&format!(
+                        "This will {what} on the connected target. This cannot be undone."
+                    )),
+                );
+                dialog.add_response("cancel", "Cancel");
+                dialog.add_response("go", "Continue");
+                dialog.set_response_appearance("go", adw::ResponseAppearance::Destructive);
+                dialog.set_default_response(Some("cancel"));
+                dialog.set_close_response("cancel");
+                let raw2 = Rc::clone(&raw);
+                dialog.connect_response(None, move |_, resp| {
+                    if resp == "go" {
+                        raw2(op, full_erase, out_path.clone());
+                    }
+                });
+                adw::prelude::AdwDialogExt::present(&dialog, Some(&win));
+            })
+        };
+
         // Browse Firmware
         let win_browse = window.clone();
         let p_browse = page.clone();
         let disp_browse = Rc::clone(&dispatch_op);
         browse_btn.connect_clicked(move |_| {
             let dialog = gtk4::FileDialog::builder()
-                .title("Select Renesas Firmware Image (.mot, .srec, .hex, .bin, .elf)")
+                .title("Select Firmware Image (.mot, .srec, .hex, .bin, .elf, .uf2)")
                 .build();
             let p = p_browse.clone();
             let disp = Rc::clone(&disp_browse);
@@ -785,11 +974,94 @@ impl FlashPage {
             });
         });
 
+        let win_diff = window.clone();
+        let p_diff = page.clone();
+        let ar_diff = addr_entry.clone();
+        let toast_diff = Rc::clone(&on_toast);
+        diff_btn.connect_clicked(move |_| {
+            let Some(img_a) = p_diff.selected_file.borrow().clone() else {
+                toast_diff("Load or generate image A first before comparing");
+                return;
+            };
+            let dialog = gtk4::FileDialog::builder()
+                .title("Compare Against Image / Readback (.mot, .hex, .bin, .elf, .uf2)")
+                .build();
+            let p = p_diff.clone();
+            let base = parse_u64_addr(&ar_diff.text()).unwrap_or(0);
+            let toast = Rc::clone(&toast_diff);
+            dialog.open(Some(&win_diff), gio::Cancellable::NONE, move |res| {
+                if let Ok(file) = res
+                    && let Some(img_b) = file.path()
+                {
+                    p.inspector_stack.set_visible_child_name("log");
+                    let ts = chrono::Utc::now().format("%H:%M:%S");
+                    match diff_firmware_files(&img_a, &img_b, base) {
+                        Ok((ia, ib, diff)) => {
+                            let ok = diff.passed;
+                            let summary = if ok {
+                                format!("Image Diff MATCH — all {} bytes identical", diff.total_bytes)
+                            } else {
+                                format!(
+                                    "Image Diff MISMATCH — {}/{} byte(s) differ (first @ 0x{:08X})",
+                                    diff.mismatched_bytes,
+                                    diff.total_bytes,
+                                    diff.first_mismatch_addr.unwrap_or(base)
+                                )
+                            };
+                            set_badge_style(
+                                &p.status_badge,
+                                if ok { "MATCH" } else { "DIFF" },
+                                if ok { "badge-ok" } else { "badge-err" },
+                            );
+                            p.status_title_lbl.set_label(&summary);
+                            let mut body = format!(
+                                "{summary}\n  A: {} ({}, {} B, CRC32 0x{:08X})\n  B: {} ({}, {} B, CRC32 0x{:08X})\n",
+                                ia.path, ia.format.label(), ia.payload_bytes, ia.crc32,
+                                ib.path, ib.format.label(), ib.payload_bytes, ib.crc32
+                            );
+                            if !ok {
+                                body.push_str(&format!(
+                                    "  First diff @ 0x{:08X}: A=0x{:02X} vs B={}\n",
+                                    diff.first_mismatch_addr.unwrap_or(base),
+                                    diff.first_expected.unwrap_or(0),
+                                    diff.first_actual
+                                        .map(|v| format!("0x{v:02X}"))
+                                        .unwrap_or_else(|| "EOF".into())
+                                ));
+                            }
+                            body.push('\n');
+                            let mut end = p.log_buffer.end_iter();
+                            p.log_buffer.insert_with_tags_by_name(&mut end, &format!("[{ts}] "), &["ts"]);
+                            p.log_buffer.insert_with_tags_by_name(
+                                &mut end,
+                                if ok { "PASS " } else { "FAIL " },
+                                &[if ok { "ok" } else { "err" }],
+                            );
+                            p.log_buffer.insert_with_tags_by_name(&mut end, "Image Diff\n", &["heading"]);
+                            p.log_buffer.insert(&mut end, &body);
+                            let mark = p.log_buffer.create_mark(None, &end, false);
+                            p.log_view.scroll_to_mark(&mark, 0.0, false, 0.0, 1.0);
+                            p.log_buffer.delete_mark(&mark);
+                        }
+                        Err(e) => toast(&format!("Diff failed: {e}")),
+                    }
+                }
+            });
+        });
+
         page
     }
 
     pub fn widget(&self) -> &gtk4::ScrolledWindow {
         &self.root
+    }
+
+    pub fn trigger_demo_sample(&self) {
+        self.sample_btn.emit_clicked();
+    }
+
+    pub fn trigger_demo_write(&self) {
+        self.write_btn.emit_clicked();
     }
 
     fn set_busy(&self, op: FlashOpKind) {
@@ -841,6 +1113,7 @@ impl FlashPage {
             .vtarget_mv
             .map(|v| format!("{:.2} V", f64::from(v) / 1000.0))
             .unwrap_or_else(|| "—".into());
+        self.live_mode.set(!snap.mode.is_simulated());
         self.probe_sub_lbl.set_label(&format!(
             "{} @ {} kHz · VTref {} · {}",
             snap.config.jtag_transport.label(),
@@ -1004,6 +1277,48 @@ impl FlashPage {
         let mark = self.log_buffer.create_mark(None, &end, false);
         self.log_view.scroll_to_mark(&mark, 0.0, false, 0.0, 1.0);
         self.log_buffer.delete_mark(&mark);
+
+        // Record non-inspect flash operations in the Recent Operations history (max 5)
+        if res.op != FlashOpKind::Inspect {
+            let mut hist = self.recent_history.borrow_mut();
+            if hist.len() >= 5 {
+                hist.pop_back();
+            }
+            hist.push_front(FlashHistoryEntry {
+                op_label: res.op.label().to_string(),
+                ok: res.ok,
+                bytes: res.bytes_processed,
+                crc32: res.target_crc32.or(res.expected_crc32),
+                duration_ms: res.duration_ms,
+                time_hms: ts.to_string(),
+            });
+            clear_listbox(&self.history_list);
+            for item in hist.iter() {
+                let title = if item.bytes > 0 {
+                    format!("{} · {} B", item.op_label, item.bytes)
+                } else {
+                    item.op_label.clone()
+                };
+                let crc_txt = item
+                    .crc32
+                    .map(|c| format!("CRC 0x{c:08X} · "))
+                    .unwrap_or_default();
+                let sub = format!("{crc_txt}{} ms · {}", item.duration_ms, item.time_hms);
+                let row = make_plain_row(&title, &sub);
+                row.add_css_class(if item.ok {
+                    "sev-row-pass"
+                } else {
+                    "sev-row-fail"
+                });
+                let badge = make_badge(
+                    if item.ok { "PASS" } else { "FAIL" },
+                    if item.ok { "badge-ok" } else { "badge-err" },
+                );
+                badge.set_valign(gtk4::Align::Center);
+                row.add_suffix(&badge);
+                self.history_list.append(&row);
+            }
+        }
     }
 }
 

@@ -25,8 +25,8 @@ impl PinMatrix {
 
         let pins_state: Rc<RefCell<Vec<PinReading>>> = Rc::new(RefCell::new(Vec::new()));
         let pcb_area = gtk4::DrawingArea::builder()
-            .content_width(276)
-            .content_height(320)
+            .content_width(304)
+            .content_height(328)
             .valign(gtk4::Align::Start)
             .build();
 
@@ -236,12 +236,12 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
 
     // Top silkscreen header title
     cr.select_font_face(
-        "monospace",
+        "sans-serif",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(9.5);
-    cr.set_source_rgba(silk.0, silk.1, silk.2, 0.72);
+    cr.set_font_size(11.0);
+    cr.set_source_rgba(silk.0, silk.1, silk.2, 0.78);
     let title = format!("IDC-{} TOP VIEW", pins.len().max(10));
     if let Ok(ext) = cr.text_extents(&title) {
         cr.move_to((w - ext.width()) * 0.5, 22.0);
@@ -333,7 +333,7 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
         // Inner dark barrel + pin number
         cr.new_path();
         cr.set_source_rgb(core_col.0, core_col.1, core_col.2);
-        cr.arc(cx, cy, 7.2, 0.0, std::f64::consts::TAU);
+        cr.arc(cx, cy, 8.0, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
 
         let num_s = format!("{}", pin.pin_number);
@@ -342,7 +342,7 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(8.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(0.94, 0.96, 0.99, 0.96);
         if let Ok(ext) = cr.text_extents(&num_s) {
             cr.move_to(cx - ext.width() * 0.5, cy + ext.height() * 0.5 - 0.5);
@@ -356,22 +356,22 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.0);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(silk.0, silk.1, silk.2, silk.3);
         if col == 0 {
             if let Ok(ext) = cr.text_extents(short_name) {
                 let gap = if pin.pin_number == 1 { 18.0 } else { 12.0 };
-                cr.move_to((bx - gap - ext.width()).max(6.0), cy + 3.0);
+                cr.move_to((bx - gap - ext.width()).max(6.0), cy + 3.5);
                 let _ = cr.show_text(short_name);
             }
         } else {
-            cr.move_to(bx + body_w + 12.0, cy + 3.0);
+            cr.move_to(bx + body_w + 12.0, cy + 3.5);
             let _ = cr.show_text(short_name);
         }
     }
 
     // Compact legend footer inside PCB panel
-    let ly = by + body_h + 22.0;
+    let ly = by + body_h + 23.0;
     let items: [(&str, (f64, f64, f64)); 4] = [
         ("PWR", (0.890, 0.702, 0.255)),
         ("CLK", (0.220, 0.741, 0.973)),
@@ -383,7 +383,7 @@ fn draw_idc_pcb(cr: &cairo::Context, w: f64, h: f64, pins: &[PinReading]) {
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(8.5);
+    cr.set_font_size(11.0);
     let step = (w - 28.0) / items.len() as f64;
     for (i, (label, col)) in items.iter().enumerate() {
         let lx = 18.0 + (i as f64) * step;

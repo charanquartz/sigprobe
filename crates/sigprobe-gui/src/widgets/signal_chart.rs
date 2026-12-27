@@ -101,10 +101,10 @@ fn draw_signal_scope(
 ) {
     let pal = palette_for_theme();
     let has_voltage = voltage_mv.iter().any(|&v| v > 0);
-    let pad_l = 44.0;
-    let pad_r = if has_voltage { 54.0 } else { 18.0 };
-    let pad_t = 34.0;
-    let pad_b = 24.0;
+    let pad_l = 48.0;
+    let pad_r = if has_voltage { 58.0 } else { 18.0 };
+    let pad_t = 36.0;
+    let pad_b = 26.0;
     let plot_w = (w - pad_l - pad_r).max(10.0);
     let plot_h = (h - pad_t - pad_b).max(10.0);
 
@@ -133,7 +133,7 @@ fn draw_signal_scope(
         cairo::FontSlant::Normal,
         cairo::FontWeight::Normal,
     );
-    cr.set_font_size(9.5);
+    cr.set_font_size(11.0);
     for step in [0u8, 25, 50, 75, 100] {
         let y = (pad_t + plot_h * (1.0 - f64::from(step) / 100.0)).round() + 0.5;
         if step == 75 {
@@ -149,7 +149,7 @@ fn draw_signal_scope(
         let _ = cr.stroke();
 
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
-        cr.move_to(7.0, y + 3.0);
+        cr.move_to(6.0, y + 3.5);
         let _ = cr.show_text(&format!("{step:>3}%"));
 
         if has_voltage && (step == 0 || step == 50 || step == 100) {
@@ -158,8 +158,8 @@ fn draw_signal_scope(
                 50 => "2.8V",
                 _ => "0.0V",
             };
-            cr.set_source_rgba(0.890, 0.702, 0.255, 0.78);
-            cr.move_to(pad_l + plot_w + 11.0, y + 3.0);
+            cr.set_source_rgba(0.890, 0.702, 0.255, 0.84);
+            cr.move_to(pad_l + plot_w + 10.0, y + 3.5);
             let _ = cr.show_text(v_label);
         }
     }
@@ -167,14 +167,14 @@ fn draw_signal_scope(
 
     // Kicker Title left (compact on narrow widths to prevent overlap with right-aligned HUD)
     cr.select_font_face(
-        "monospace",
+        "sans-serif",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(10.0);
+    cr.set_font_size(11.0);
     cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
-    cr.move_to(pad_l, 20.0);
-    let shown_title = if w < 540.0 { "SIGNAL SCOPE" } else { title };
+    cr.move_to(pad_l, 21.0);
+    let shown_title = if w < 580.0 { "SIGNAL SCOPE" } else { title };
     let _ = cr.show_text(shown_title);
 
     // Live readout + min/avg/max summary right-aligned
@@ -205,11 +205,16 @@ fn draw_signal_scope(
         "COLLECTING…".into()
     };
 
-    cr.set_font_size(10.0);
+    cr.select_font_face(
+        "monospace",
+        cairo::FontSlant::Normal,
+        cairo::FontWeight::Bold,
+    );
+    cr.set_font_size(11.0);
     if let Ok(ext) = cr.text_extents(&readout) {
-        let rx = (w - 14.0 - ext.width()).max(pad_l + 96.0);
+        let rx = (w - 14.0 - ext.width()).max(pad_l + 108.0);
         cr.set_source_rgb(accent.0, accent.1, accent.2);
-        cr.move_to(rx, 20.0);
+        cr.move_to(rx, 21.0);
         let _ = cr.show_text(&readout);
     }
 
@@ -312,11 +317,11 @@ fn draw_signal_scope(
 
     // Bottom legend
     cr.select_font_face(
-        "monospace",
+        "sans-serif",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Normal,
     );
-    cr.set_font_size(9.0);
+    cr.set_font_size(11.0);
     cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
     cr.move_to(pad_l, h - 7.0);
     let legend = if has_voltage {
@@ -378,8 +383,8 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     let pal = palette_for_theme();
     let pad_l = 18.0;
     let pad_r = 16.0;
-    let pad_t = 46.0;
-    let pad_b = 34.0;
+    let pad_t = 48.0;
+    let pad_b = 44.0;
     let plot_w = (w - pad_l - pad_r).max(10.0);
     let plot_h = (h - pad_t - pad_b).max(10.0);
 
@@ -393,13 +398,13 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     let _ = cr.stroke();
 
     cr.select_font_face(
-        "monospace",
+        "sans-serif",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(10.0);
+    cr.set_font_size(11.0);
     cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
-    cr.move_to(pad_l, 20.0);
+    cr.move_to(pad_l, 21.0);
     let _ = cr.show_text(title);
 
     if points.is_empty() {
@@ -408,7 +413,7 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(11.0);
+        cr.set_font_size(11.5);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
         let msg = "No sweep data yet — press Probe (Ctrl+R) or pick a Simulator mode.";
         if let Ok(ext) = cr.text_extents(msg) {
@@ -429,7 +434,8 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     }
 
     let slot_w = plot_w / points.len() as f64;
-    let bar_w = (slot_w * 0.48).clamp(24.0, 56.0);
+    // Slimmer precision spectrum columns so 100% bars don't dominate over jitter figures
+    let bar_w = (slot_w * 0.24).clamp(14.0, 26.0);
 
     for (idx, pt) in points.iter().enumerate() {
         let cx = pad_l + slot_w * (idx as f64 + 0.5);
@@ -446,12 +452,17 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
             (0.973, 0.3176, 0.286) // #f85149
         };
 
-        // Spectrum-analyzer translucent body + crisp glowing top cap
-        cr.set_source_rgba(col.0, col.1, col.2, 0.22);
-        rounded_rect(cr, bx, by, bar_w, bh, 4.0);
+        // Subtle track guide behind each column
+        cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, 0.26);
+        rounded_rect(cr, bx, pad_t, bar_w, plot_h, 3.5);
         let _ = cr.fill();
 
-        cr.set_source_rgba(col.0, col.1, col.2, 0.55);
+        // Translucent column body + crisp top cap
+        cr.set_source_rgba(col.0, col.1, col.2, 0.24);
+        rounded_rect(cr, bx, by, bar_w, bh, 3.5);
+        let _ = cr.fill();
+
+        cr.set_source_rgba(col.0, col.1, col.2, 0.62);
         cr.set_line_width(1.0);
         rounded_rect(
             cr,
@@ -459,12 +470,12 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
             by + 0.5,
             bar_w - 1.0,
             (bh - 1.0).max(1.0),
-            4.0,
+            3.5,
         );
         let _ = cr.stroke();
 
         cr.set_source_rgb(col.0, col.1, col.2);
-        cr.rectangle(bx + 1.0, by, (bar_w - 2.0).max(2.0), 2.5);
+        cr.rectangle(bx + 1.0, by, (bar_w - 2.0).max(2.0), 3.0);
         let _ = cr.fill();
 
         let freq_lbl = if pt.freq_khz >= 1000 {
@@ -477,24 +488,29 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(10.0);
+        cr.set_font_size(11.5);
         cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, pal.fg.3);
         if let Ok(ext) = cr.text_extents(&freq_lbl) {
-            cr.move_to(cx - ext.width() * 0.5, h - 17.0);
+            cr.move_to(cx - ext.width() * 0.5, h - 22.0);
             let _ = cr.show_text(&freq_lbl);
         }
 
         if pt.jitter_ns > 0.0 {
-            let jit_lbl = format!("{:.1}ns", pt.jitter_ns);
+            let jit_lbl = format!("{:.1} ns", pt.jitter_ns);
             cr.select_font_face(
                 "monospace",
                 cairo::FontSlant::Normal,
-                cairo::FontWeight::Normal,
+                cairo::FontWeight::Bold,
             );
-            cr.set_font_size(8.5);
-            cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
+            cr.set_font_size(11.0);
+            let jit_col = if pt.jitter_ns > 5.0 {
+                (0.890, 0.702, 0.255, 0.95)
+            } else {
+                (0.475, 0.753, 1.0, 0.92)
+            };
+            cr.set_source_rgba(jit_col.0, jit_col.1, jit_col.2, jit_col.3);
             if let Ok(ext) = cr.text_extents(&jit_lbl) {
-                cr.move_to(cx - ext.width() * 0.5, h - 5.0);
+                cr.move_to(cx - ext.width() * 0.5, h - 7.0);
                 let _ = cr.show_text(&jit_lbl);
             }
         }
@@ -505,17 +521,16 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(col.0, col.1, col.2, 0.96);
         if let Ok(ext) = cr.text_extents(&pct_lbl) {
-            cr.move_to(cx - ext.width() * 0.5, (by - 6.0).max(35.0));
+            cr.move_to(cx - ext.width() * 0.5, (by - 7.0).max(36.0));
             let _ = cr.show_text(&pct_lbl);
         }
     }
 }
 
-/// Recessed precision mini-oscilloscope sparkline for hardware fleet cards.
-/// Uses subtle graticule + phosphor trace line with a shallow soft glow (never a flat pastel brick).
+/// Slim inline trend sparkline for hardware fleet cards (no bulky empty dark well).
 #[derive(Clone)]
 pub struct MiniSparkline {
     area: gtk4::DrawingArea,
@@ -526,7 +541,7 @@ pub struct MiniSparkline {
 impl MiniSparkline {
     pub fn new(accent: (f64, f64, f64)) -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(42)
+            .content_height(22)
             .hexpand(true)
             .build();
         let points = Rc::new(RefCell::new(Vec::<u8>::new()));
@@ -541,52 +556,52 @@ impl MiniSparkline {
             let pts = p_ref.borrow();
             let col = *a_ref.borrow();
 
-            cr.set_source_rgb(pal.bg.0, pal.bg.1, pal.bg.2);
-            rounded_rect(cr, 0.0, 0.0, w, h, 7.0);
-            let _ = cr.fill();
-
-            cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, pal.border.3);
-            cr.set_line_width(1.0);
-            rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 7.0);
-            let _ = cr.stroke();
-
-            // Subtle scope grid lines (50% solid faint, 75% dashed)
-            let pad_x = 8.0;
-            let pad_y = 6.0;
-            let pw = (w - pad_x * 2.0).max(4.0);
-            let ph = (h - pad_y * 2.0).max(4.0);
-
-            for col_i in 1..5 {
-                let gx = (pad_x + pw * (f64::from(col_i) / 5.0)).round() + 0.5;
-                cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.45);
-                cr.move_to(gx, pad_y);
-                cr.line_to(gx, pad_y + ph);
-                let _ = cr.stroke();
-            }
-
-            let y75 = (pad_y + ph * 0.25).round() + 0.5;
-            cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.9);
-            cr.set_dash(&[2.5, 3.5], 0.0);
-            cr.move_to(pad_x, y75);
-            cr.line_to(pad_x + pw, y75);
-            let _ = cr.stroke();
-            cr.set_dash(&[], 0.0);
-
             if pts.is_empty() {
                 return;
             }
-            let n = pts.len();
-            // Auto-zoom slightly when all samples are high so subtle signal ripple is legible!
+
             let min_p = *pts.iter().min().unwrap_or(&0);
+            let max_p = *pts.iter().max().unwrap_or(&0);
+            let range_txt = if min_p == max_p {
+                format!("steady {max_p}%")
+            } else {
+                format!("{min_p}–{max_p}%")
+            };
+
+            cr.select_font_face(
+                "monospace",
+                cairo::FontSlant::Normal,
+                cairo::FontWeight::Normal,
+            );
+            cr.set_font_size(11.0);
+            let txt_w = cr
+                .text_extents(&range_txt)
+                .map(|e| e.width() + 12.0)
+                .unwrap_or(68.0);
+
+            let pad_x = 2.0;
+            let pad_y = 4.0;
+            let pw = (w - pad_x - txt_w).max(24.0);
+            let ph = (h - pad_y * 2.0).max(6.0);
+
+            // Subtle 75% pass-gate baseline hairline
+            let y_mid = (pad_y + ph * 0.5).round() + 0.5;
+            cr.set_source_rgba(pal.grid.0, pal.grid.1, pal.grid.2, pal.grid.3 * 0.85);
+            cr.set_line_width(1.0);
+            cr.set_dash(&[2.5, 3.5], 0.0);
+            cr.move_to(pad_x, y_mid);
+            cr.line_to(pad_x + pw, y_mid);
+            let _ = cr.stroke();
+            cr.set_dash(&[], 0.0);
+
+            let n = pts.len();
             let low_bound = if min_p >= 60 { 50.0 } else { 0.0 };
             let span = 100.0 - low_bound;
-
             let y_of = |v: u8| -> f64 {
                 let norm = ((f64::from(v.min(100)) - low_bound) / span).clamp(0.0, 1.0);
                 pad_y + ph * (1.0 - norm)
             };
 
-            // When only 1 sample has arrived so far, span cleanly across the scope instead of a lone dot
             let coords: Vec<(f64, f64)> = if n == 1 {
                 let y = y_of(pts[0]);
                 vec![(pad_x, y), (pad_x + pw, y)]
@@ -597,24 +612,9 @@ impl MiniSparkline {
                     .collect()
             };
 
-            // Shallow top-to-bottom trace ribbon (0.12 -> 0.0) so it never looks like a solid brick
-            let grad = cairo::LinearGradient::new(0.0, pad_y, 0.0, pad_y + ph);
-            grad.add_color_stop_rgba(0.0, col.0, col.1, col.2, 0.14);
-            grad.add_color_stop_rgba(0.55, col.0, col.1, col.2, 0.03);
-            grad.add_color_stop_rgba(1.0, col.0, col.1, col.2, 0.0);
-            cr.move_to(coords[0].0, pad_y + ph);
-            for &(x, y) in &coords {
-                cr.line_to(x, y);
-            }
-            cr.line_to(coords[coords.len() - 1].0, pad_y + ph);
-            cr.close_path();
-            let _ = cr.set_source(&grad);
-            let _ = cr.fill();
-
-            // Phosphor glow + crisp trace line
             cr.set_line_join(cairo::LineJoin::Round);
             cr.set_line_cap(cairo::LineCap::Round);
-            for (lw, alpha) in [(3.8, 0.18), (1.7, 1.0)] {
+            for (lw, alpha) in [(3.4, 0.16), (1.6, 0.96)] {
                 cr.set_source_rgba(col.0, col.1, col.2, alpha);
                 cr.set_line_width(lw);
                 for (i, &(x, y)) in coords.iter().enumerate() {
@@ -627,16 +627,21 @@ impl MiniSparkline {
                 let _ = cr.stroke();
             }
 
-            // Live pulsing endpoint dot
-            let &(lx, ly) = coords.last().unwrap_or(&(pad_x + pw, pad_y));
+            let &(lx, ly) = coords.last().unwrap_or(&(pad_x + pw, y_mid));
             cr.new_path();
-            cr.set_source_rgba(col.0, col.1, col.2, 0.30);
-            cr.arc(lx, ly, 4.8, 0.0, std::f64::consts::TAU);
+            cr.set_source_rgba(col.0, col.1, col.2, 0.28);
+            cr.arc(lx, ly, 4.2, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();
             cr.new_path();
             cr.set_source_rgb(col.0, col.1, col.2);
-            cr.arc(lx, ly, 2.3, 0.0, std::f64::consts::TAU);
+            cr.arc(lx, ly, 2.1, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();
+
+            cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.78);
+            if let Ok(ext) = cr.text_extents(&range_txt) {
+                cr.move_to(w - ext.width() - 1.0, h * 0.5 + 4.0);
+                let _ = cr.show_text(&range_txt);
+            }
         });
 
         Self {

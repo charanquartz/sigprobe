@@ -1,8 +1,8 @@
 use crate::app::WorkerCommand;
 use crate::views::{
     clear_listbox, make_badge, make_metric_strip, make_plain_row, make_section_header,
-    set_badge_style, set_value_tone, severity_css, severity_row_css, state_css, target_accent,
-    target_swatch_css, target_value_tone,
+    set_adapter_labels, set_badge_style, set_value_tone, severity_css, severity_row_css, state_css,
+    target_accent, target_swatch_css, target_value_tone,
 };
 use crate::widgets::gauges::{TapChainDiagram, UartHealthChart, VoltageRailMeter};
 use crate::widgets::logic_timing::LogicTimingAnalyzer;
@@ -28,14 +28,17 @@ const RENESAS_BAUDS: &[u32] = &[9_600, 38_400, 57_600, 115_200, 230_400, 460_800
 pub struct TargetDetailPage {
     kind: TargetKind,
     root: gtk4::ScrolledWindow,
+    inner_stack: gtk4::Stack,
     selected_slot: Rc<Cell<usize>>,
     slot_linked_box: gtk4::Box,
     last_slots_fp: Rc<RefCell<String>>,
     current_device_id: Rc<RefCell<String>>,
+    alias_btn: gtk4::MenuButton,
     alias_entry: gtk4::Entry,
     title_lbl: gtk4::Label,
     state_badge: gtk4::Label,
     adapter_lbl: gtk4::Label,
+    adapter_vid_lbl: gtk4::Label,
     kpi_signal: gtk4::Label,
     kpi_rail: gtk4::Label,
     kpi_clock: gtk4::Label,
@@ -126,7 +129,7 @@ impl TargetDetailPage {
 
         let title_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(1)
+            .spacing(2)
             .hexpand(true)
             .build();
         let title_lbl = gtk4::Label::builder()
@@ -135,20 +138,31 @@ impl TargetDetailPage {
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         title_lbl.add_css_class("title-2");
+        let adapter_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(6)
+            .build();
         let adapter_lbl = gtk4::Label::builder()
             .label("None attached")
             .xalign(0.0)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         adapter_lbl.add_css_class("caption");
-        adapter_lbl.add_css_class("monospace");
         adapter_lbl.add_css_class("dim-label");
+        let adapter_vid_lbl = gtk4::Label::builder()
+            .valign(gtk4::Align::Center)
+            .visible(false)
+            .build();
+        adapter_vid_lbl.add_css_class("vid-chip");
+        adapter_row.append(&adapter_lbl);
+        adapter_row.append(&adapter_vid_lbl);
         title_col.append(&title_lbl);
-        title_col.append(&adapter_lbl);
+        title_col.append(&adapter_row);
 
         // Multi-device slot switcher (visible only when 2+ probes of this kind exist)
         let slot_linked_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
+            .halign(gtk4::Align::Start)
             .valign(gtk4::Align::Center)
             .visible(false)
             .build();
@@ -178,8 +192,20 @@ impl TargetDetailPage {
             .popover(&alias_pop)
             .tooltip_text("Rename physical bay alias")
             .valign(gtk4::Align::Center)
+            .visible(false)
             .build();
         alias_btn.add_css_class("flat");
+
+        let title_row = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Horizontal)
+            .spacing(6)
+            .halign(gtk4::Align::Start)
+            .build();
+        // Detach title_lbl from title_col BEFORE reparenting into title_row
+        title_col.remove(&title_lbl);
+        title_row.append(&title_lbl);
+        title_row.append(&alias_btn);
+        title_col.prepend(&title_row);
 
         let save_alias_fn = {
             let tx_a = cmd_tx.clone();
@@ -227,7 +253,6 @@ impl TargetDetailPage {
 
         hdr_row.append(&swatch);
         hdr_row.append(&title_col);
-        hdr_row.append(&alias_btn);
         hdr_row.append(&state_badge);
         hdr_row.append(&tab_switcher);
 
@@ -246,16 +271,13 @@ impl TargetDetailPage {
         let kpi_flaps = metrics[4].clone();
         let rail_meter = VoltageRailMeter::new();
 
-        // === Row 3: Compact Hardware Parameter Toolbar + Multi-Board Slot Selector ===
+        // === Row 3: Compact Hardware Parameter Toolbar ===
         let param_bar = build_param_controls_row(
             kind,
             Rc::clone(&config_state),
             Rc::clone(&on_config_changed),
         );
         param_bar.add_css_class("param-bar");
-        let param_spacer = gtk4::Box::builder().hexpand(true).build();
-        param_bar.append(&param_spacer);
-        param_bar.append(&slot_linked_box);
 
         // =====================================================================
         // TAB 1: Telemetry, Protocol Inspector & Diagnostic Checks
@@ -402,6 +424,7 @@ impl TargetDetailPage {
         inner_stack.add_titled(&workbench_widget, Some("console"), "Console");
 
         content.append(&hdr_row);
+        content.append(&slot_linked_box);
         content.append(&metric_strip);
         content.append(rail_meter.widget());
         content.append(&param_bar);
@@ -421,14 +444,17 @@ impl TargetDetailPage {
         let page = Self {
             kind,
             root,
+            inner_stack,
             selected_slot,
             slot_linked_box,
             last_slots_fp: Rc::new(RefCell::new(String::new())),
             current_device_id,
+            alias_btn,
             alias_entry,
             title_lbl,
             state_badge,
             adapter_lbl,
+            adapter_vid_lbl,
             kpi_signal,
             kpi_rail,
             kpi_clock,
@@ -468,6 +494,10 @@ impl TargetDetailPage {
 
     pub fn widget(&self) -> &gtk4::ScrolledWindow {
         &self.root
+    }
+
+    pub fn set_tab(&self, tab_name: &str) {
+        self.inner_stack.set_visible_child_name(tab_name);
     }
 
     pub fn select_slot(&self, slot: usize) {
@@ -552,6 +582,8 @@ impl TargetDetailPage {
         }
 
         let snap = devices[idx];
+        self.alias_btn
+            .set_visible(!snap.device_id.is_empty() && !snap.device_id.ends_with(":none"));
         let prev_id = self.current_device_id.borrow().clone();
         if prev_id != snap.device_id {
             *self.current_device_id.borrow_mut() = snap.device_id.clone();
@@ -564,9 +596,7 @@ impl TargetDetailPage {
             self.title_lbl.set_label(&display_title);
         }
         set_badge_style(&self.state_badge, snap.state.label(), state_css(snap.state));
-        if self.adapter_lbl.text() != snap.adapter_name {
-            self.adapter_lbl.set_label(&snap.adapter_name);
-        }
+        set_adapter_labels(&self.adapter_lbl, &self.adapter_vid_lbl, &snap.adapter_name);
 
         self.kpi_signal
             .set_label(&format!("{}%", snap.metrics.signal_strength_pct));
@@ -923,26 +953,124 @@ impl TargetDetailPage {
         }
 
         for check in filtered {
-            let dur = if check.duration_ms > 0 {
-                format!(" · {} ms", check.duration_ms)
-            } else {
-                String::new()
-            };
-            let mut sub = format!(
-                "{}{dur} · Measured: {} (expected: {})\n{}",
-                check.category, check.measured, check.expected, check.detail
-            );
-            if let Some(rem) = &check.remediation {
-                sub.push_str(&format!("\nFix: {rem}"));
-            }
+            let list_row = gtk4::ListBoxRow::builder()
+                .activatable(false)
+                .selectable(false)
+                .build();
+            list_row.add_css_class(severity_row_css(check.status));
 
-            let row = make_plain_row(&check.name, &sub);
-            row.set_subtitle_lines(4);
-            row.add_css_class(severity_row_css(check.status));
+            let vbox = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Vertical)
+                .spacing(6)
+                .build();
+            vbox.add_css_class("check-card-row");
+
+            // Top line: [Title]  [Category · 1 ms]  ...  [PASS/WARN/FAIL]
+            let top = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Horizontal)
+                .spacing(8)
+                .build();
+            let title_lbl = gtk4::Label::builder()
+                .label(&check.name)
+                .xalign(0.0)
+                .ellipsize(gtk4::pango::EllipsizeMode::End)
+                .build();
+            title_lbl.add_css_class("heading");
+
+            let meta_txt = if check.duration_ms > 0 {
+                format!("{} · {} ms", check.category, check.duration_ms)
+            } else {
+                check.category.clone()
+            };
+            let meta_lbl = gtk4::Label::builder()
+                .label(&meta_txt)
+                .xalign(0.0)
+                .hexpand(true)
+                .valign(gtk4::Align::Center)
+                .build();
+            meta_lbl.add_css_class("check-meta-tag");
+
             let badge = make_badge(check.status.label(), severity_css(check.status));
             badge.set_valign(gtk4::Align::Center);
-            row.add_suffix(&badge);
-            self.checks_list.append(&row);
+
+            top.append(&title_lbl);
+            top.append(&meta_lbl);
+            top.append(&badge);
+
+            // Second line: 2-column Measured vs Expected grid
+            let kv_grid = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Horizontal)
+                .homogeneous(true)
+                .spacing(12)
+                .build();
+            kv_grid.add_css_class("check-kv-grid");
+
+            let meas_col = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Vertical)
+                .spacing(1)
+                .build();
+            let meas_k = gtk4::Label::builder().label("MEASURED").xalign(0.0).build();
+            meas_k.add_css_class("check-kv-label");
+            let meas_v = gtk4::Label::builder()
+                .label(&check.measured)
+                .xalign(0.0)
+                .ellipsize(gtk4::pango::EllipsizeMode::End)
+                .tooltip_text(&check.measured)
+                .build();
+            meas_v.add_css_class("check-kv-val");
+            meas_col.append(&meas_k);
+            meas_col.append(&meas_v);
+
+            let exp_col = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Vertical)
+                .spacing(1)
+                .build();
+            let exp_k = gtk4::Label::builder().label("EXPECTED").xalign(0.0).build();
+            exp_k.add_css_class("check-kv-label");
+            let exp_v = gtk4::Label::builder()
+                .label(&check.expected)
+                .xalign(0.0)
+                .ellipsize(gtk4::pango::EllipsizeMode::End)
+                .tooltip_text(&check.expected)
+                .build();
+            exp_v.add_css_class("caption");
+            exp_v.add_css_class("dim-label");
+            exp_col.append(&exp_k);
+            exp_col.append(&exp_v);
+
+            kv_grid.append(&meas_col);
+            kv_grid.append(&exp_col);
+
+            vbox.append(&top);
+            vbox.append(&kv_grid);
+
+            if let Some(rem) = &check.remediation {
+                let rem_lbl = gtk4::Label::builder()
+                    .label(format!("Fix: {rem}"))
+                    .xalign(0.0)
+                    .wrap(true)
+                    .build();
+                rem_lbl.add_css_class("caption");
+                rem_lbl.add_css_class(if check.status == CheckSeverity::Fail {
+                    "val-err"
+                } else {
+                    "val-warn"
+                });
+                vbox.append(&rem_lbl);
+            } else if !check.detail.is_empty() {
+                let det_lbl = gtk4::Label::builder()
+                    .label(&check.detail)
+                    .xalign(0.0)
+                    .ellipsize(gtk4::pango::EllipsizeMode::End)
+                    .tooltip_text(&check.detail)
+                    .build();
+                det_lbl.add_css_class("caption");
+                det_lbl.add_css_class("dim-label");
+                vbox.append(&det_lbl);
+            }
+
+            list_row.set_child(Some(&vbox));
+            self.checks_list.append(&list_row);
         }
     }
 }

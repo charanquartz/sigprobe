@@ -203,6 +203,13 @@ Description: Multi-board Linux hardware debugger for JTAG, Cheetah SPI, and Rene
  TAP chain scanning, SPI bitrate sweeps, UART diagnostics, soak testing, and Renesas JTAG flashing.
 EOF
 
+printf '%s\n' \
+  '#!/bin/sh' \
+  'udevadm control --reload-rules 2>/dev/null || true' \
+  'udevadm trigger 2>/dev/null || true' \
+  'exit 0' > "${DEB_ROOT}/DEBIAN/postinst"
+chmod 0755 "${DEB_ROOT}/DEBIAN/postinst"
+
 dpkg-deb --build --root-owner-group "${DEB_ROOT}" "dist/sigprobe_${VERSION}_${ARCH}.deb"
 rm -rf "${DEB_ROOT}"
 

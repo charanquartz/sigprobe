@@ -127,23 +127,23 @@ headerbar {
 }
 
 .brand-title {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 700;
     letter-spacing: -0.2px;
 }
 
 .brand-ver {
     font-family: monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     padding: 1px 6px;
     border-radius: 5px;
     background-color: alpha(@window_fg_color, 0.07);
-    color: alpha(@window_fg_color, 0.56);
+    color: alpha(@window_fg_color, 0.62);
 }
 
 .page-crumb {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 700;
     letter-spacing: -0.1px;
 }
@@ -215,10 +215,10 @@ window.sigprobe-light .btn-erase-caution {
 }
 
 .nav-section-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.9px;
-    color: alpha(@window_fg_color, 0.40);
+    letter-spacing: 0.7px;
+    color: alpha(@window_fg_color, 0.44);
 }
 
 .navigation-sidebar row:selected {
@@ -251,10 +251,10 @@ window.sigprobe-light .navigation-sidebar row:selected {
 }
 
 .nav-stat {
-    font-family: monospace;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
-    color: alpha(@window_fg_color, 0.56);
+    font-variant-numeric: tabular-nums;
+    color: alpha(@window_fg_color, 0.58);
 }
 
 /* Structural panels, cards, and boxed lists */
@@ -287,7 +287,7 @@ window.sigprobe-light .panel-surface {
     background-color: #161b23;
     border: 1px solid #242b38;
     border-radius: 10px;
-    padding: 13px 15px;
+    padding: 11px 14px;
     transition: border-color 140ms ease, background-color 140ms ease;
 }
 
@@ -329,19 +329,29 @@ window.sigprobe-light .notice-strip {
     border: 1px solid #c4d7f2;
 }
 
-/* Section kickers & stacked field labels */
+/* Section kickers & stacked field labels (11px minimum readable floor) */
 .section-kicker {
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.75px;
-    color: alpha(@window_fg_color, 0.56);
+    letter-spacing: 0.65px;
+    color: alpha(@window_fg_color, 0.60);
 }
 
 .field-label {
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.55px;
-    color: alpha(@window_fg_color, 0.54);
+    letter-spacing: 0.5px;
+    color: alpha(@window_fg_color, 0.58);
+}
+
+.vid-chip {
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background-color: alpha(@window_fg_color, 0.06);
+    color: alpha(@window_fg_color, 0.62);
 }
 
 /* Compact parameter toolbar */
@@ -409,10 +419,10 @@ window.sigprobe-light .metric-strip {
 }
 
 .metric-caption {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.65px;
-    color: alpha(@window_fg_color, 0.50);
+    letter-spacing: 0.5px;
+    color: alpha(@window_fg_color, 0.54);
 }
 
 .metric-value {
@@ -435,17 +445,17 @@ window.sigprobe-light .card-specs {
 }
 
 .spec-k {
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.6px;
-    color: alpha(@window_fg_color, 0.44);
+    letter-spacing: 0.45px;
+    color: alpha(@window_fg_color, 0.50);
 }
 
 .spec-v {
     font-family: monospace;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
-    color: alpha(@window_fg_color, 0.88);
+    color: alpha(@window_fg_color, 0.90);
 }
 
 /* Earned semantic telemetry value tones */
@@ -658,14 +668,43 @@ window.sigprobe-light .status-bar {
     background-color: alpha(@window_fg_color, 0.24);
 }
 
-/* Crisp compact telemetry badges */
+/* Crisp compact telemetry badges (11px minimum floor) */
 .state-badge {
     font-family: monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.45px;
+    letter-spacing: 0.35px;
     padding: 2px 7px;
     border-radius: 5px;
+}
+
+/* Structured diagnostic check row */
+.check-card-row {
+    padding: 9px 12px;
+}
+
+.check-meta-tag {
+    font-size: 11px;
+    color: alpha(@window_fg_color, 0.52);
+}
+
+.check-kv-grid {
+    background-color: alpha(@window_fg_color, 0.03);
+    border-radius: 6px;
+    padding: 5px 9px;
+}
+
+.check-kv-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: alpha(@window_fg_color, 0.52);
+}
+
+.check-kv-val {
+    font-family: monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: alpha(@window_fg_color, 0.90);
 }
 
 .badge-ok {
@@ -889,8 +928,8 @@ fn build_ui(app: &adw::Application) {
         .application(app)
         .title("SigProbe")
         .icon_name(APP_ID)
-        .default_width(1380)
-        .default_height(860)
+        .default_width(1440)
+        .default_height(900)
         .build();
 
     let sync_window_theme = |w: &adw::ApplicationWindow, dark: bool| {
@@ -1381,6 +1420,15 @@ fn build_ui(app: &adw::Application) {
     let rx_cell = Rc::new(RefCell::new(evt_rx));
     let latest_for_timer = Rc::clone(&latest_snap);
 
+    let jtag_for_shots = jtag_page.clone();
+    let cheetah_for_shots = cheetah_page.clone();
+    let flash_for_shots = flash_page.clone();
+    let nav_for_shots = nav_rows.clone();
+    let sb_for_shots = sidebar_list.clone();
+    let dd_for_shots = mode_dropdown.clone();
+    let tx_for_shots = cmd_tx.clone();
+    let win_for_shots = window.clone();
+
     glib::timeout_add_local(Duration::from_millis(120), move || {
         let mut newest: Option<BenchSnapshot> = None;
         let mut tool_outputs = Vec::new();
@@ -1410,7 +1458,7 @@ fn build_ui(app: &adw::Application) {
 
         for fres in flash_results {
             flash_page.apply_flash_result(&fres);
-            stat_flash.set_label(if fres.ok { "OK" } else { "ERR" });
+            stat_flash.set_label(if fres.ok { "Pass" } else { "Fail" });
             set_dot_style(&dot_flash, if fres.ok { "dot-ok" } else { "dot-err" });
         }
 
@@ -1472,15 +1520,17 @@ fn build_ui(app: &adw::Application) {
                 crate::views::set_badge_style(&status_mode_badge, "LIVE", "badge-neutral");
                 set_dot_style(&status_dot, "dot-neutral");
             }
+            let interval_s = snap.config.poll_interval_ms as f64 / 1000.0;
             status_left.set_label(&format!(
-                "{}  │  Connected {}/{}  │  Health {}%  │  {}F / {}W  │  Poll {} ms",
+                "{}  │  Connected {}/{}  │  Health {}%  │  {}F / {}W  │  Scan {} ms (every {:.1}s)",
                 snap.mode.label(),
                 connected,
                 snap.devices.len(),
                 snap.overall_health_pct(),
                 fails,
                 warns,
-                snap.poll_duration_ms
+                snap.poll_duration_ms,
+                interval_s
             ));
 
             *latest_for_timer.borrow_mut() = Some(snap);
@@ -1489,6 +1539,123 @@ fn build_ui(app: &adw::Application) {
     });
 
     window.present();
+
+    if let Ok(out_dir) = std::env::var("SIGPROBE_CAPTURE_SCREENSHOTS")
+        && !out_dir.trim().is_empty()
+    {
+        schedule_screenshot_tour(
+            PathBuf::from(out_dir),
+            win_for_shots,
+            dd_for_shots,
+            sb_for_shots,
+            nav_for_shots,
+            jtag_for_shots,
+            cheetah_for_shots,
+            flash_for_shots,
+            tx_for_shots,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn schedule_screenshot_tour(
+    out_dir: PathBuf,
+    window: adw::ApplicationWindow,
+    mode_dropdown: gtk4::DropDown,
+    sidebar_list: gtk4::ListBox,
+    nav_rows: [gtk4::ListBoxRow; 7],
+    jtag_page: TargetDetailPage,
+    cheetah_page: TargetDetailPage,
+    flash_page: FlashPage,
+    cmd_tx: std::sync::mpsc::Sender<WorkerCommand>,
+) {
+    let _ = fs::create_dir_all(&out_dir);
+    let step = Rc::new(std::cell::Cell::new(0u32));
+    let palette_dlg: Rc<RefCell<Option<adw::Dialog>>> = Rc::new(RefCell::new(None));
+
+    glib::timeout_add_local(Duration::from_millis(380), move || {
+        let s = step.get();
+        step.set(s + 1);
+        match s {
+            0 => {
+                // Capture 10: Live Hardware Overview first
+                sidebar_list.select_row(Some(&nav_rows[0]));
+            }
+            1 => {
+                save_window_png(&window, &out_dir.join("10-live-hardware-overview.png"));
+                mode_dropdown.set_selected(1); // Sim: 6-Board Lab Fleet
+            }
+            3 => {
+                let _ = cmd_tx.send(WorkerCommand::RunActiveProbe);
+            }
+            5 => {
+                save_window_png(&window, &out_dir.join("01-fleet-overview.png"));
+                sidebar_list.select_row(Some(&nav_rows[1]));
+                jtag_page.set_tab("telemetry");
+            }
+            6 => {
+                save_window_png(&window, &out_dir.join("02-jtag-telemetry.png"));
+                jtag_page.set_tab("logic");
+            }
+            7 => {
+                save_window_png(&window, &out_dir.join("03-jtag-logic-analyzer.png"));
+                jtag_page.set_tab("pinout");
+            }
+            8 => {
+                save_window_png(&window, &out_dir.join("04-jtag-pinout-pcb.png"));
+                sidebar_list.select_row(Some(&nav_rows[2]));
+                cheetah_page.set_tab("logic");
+            }
+            9 => {
+                save_window_png(&window, &out_dir.join("05-cheetah-spi-logic.png"));
+                sidebar_list.select_row(Some(&nav_rows[3]));
+            }
+            10 => {
+                save_window_png(&window, &out_dir.join("06-renesas-uart-health.png"));
+                sidebar_list.select_row(Some(&nav_rows[4]));
+                flash_page.trigger_demo_sample();
+            }
+            11 => {
+                flash_page.trigger_demo_write();
+            }
+            13 => {
+                save_window_png(&window, &out_dir.join("07-flash-programmer.png"));
+                sidebar_list.select_row(Some(&nav_rows[5]));
+                let _ = cmd_tx.send(WorkerCommand::StartSoak(10));
+            }
+            17 => {
+                let _ = cmd_tx.send(WorkerCommand::StopSoak);
+                save_window_png(&window, &out_dir.join("08-bench-lab-soak.png"));
+                sidebar_list.select_row(Some(&nav_rows[0]));
+                let dlg = open_command_palette(&window, &mode_dropdown);
+                *palette_dlg.borrow_mut() = Some(dlg);
+            }
+            19 => {
+                save_window_png(&window, &out_dir.join("09-command-palette.png"));
+                if let Some(d) = palette_dlg.borrow_mut().take() {
+                    d.close();
+                }
+                window.close();
+                return glib::ControlFlow::Break;
+            }
+            _ => {}
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+fn save_window_png(window: &adw::ApplicationWindow, path: &std::path::Path) {
+    let paintable = gtk4::WidgetPaintable::new(Some(window));
+    let snapshot = gtk4::Snapshot::new();
+    let w = f64::from(window.width().max(1));
+    let h = f64::from(window.height().max(1));
+    paintable.snapshot(&snapshot, w, h);
+    if let Some(node) = snapshot.to_node()
+        && let Some(renderer) = window.renderer()
+    {
+        let texture = renderer.render_texture(&node, None);
+        let _ = texture.save_to_png(path);
+    }
 }
 
 fn update_target_nav_indicator(
@@ -1496,16 +1663,8 @@ fn update_target_nav_indicator(
     dot: &gtk4::Box,
     devs: &[&sigprobe_core::model::TargetSnapshot],
 ) {
+    let total = devs.len();
     let active = devs.iter().filter(|d| d.state.is_present()).count();
-    let avg = if active > 0 {
-        devs.iter()
-            .filter(|d| d.state.is_present())
-            .map(|d| u32::from(d.metrics.signal_strength_pct))
-            .sum::<u32>()
-            / active as u32
-    } else {
-        0
-    };
     let worst_state = devs
         .iter()
         .map(|d| d.state)
@@ -1517,12 +1676,11 @@ fn update_target_nav_indicator(
         })
         .unwrap_or(ConnectionState::Disconnected);
 
+    // Show clean online count (e.g. "2/2" or "1/1", "—" when none) instead of repeating Signal %
     let text = if active == 0 {
         "—".into()
-    } else if active > 1 {
-        format!("{active}× {avg}%")
     } else {
-        format!("{avg}%")
+        format!("{active}/{total}")
     };
     if stat.text() != text {
         stat.set_label(&text);
@@ -1548,7 +1706,7 @@ fn register_window_actions(
     let dd_p = mode_dropdown.clone();
     act_palette.connect_activate(move |_, _| {
         if let Some(w) = win_p.upgrade() {
-            open_command_palette(&w, &dd_p);
+            let _ = open_command_palette(&w, &dd_p);
         }
     });
     window.add_action(&act_palette);
@@ -1619,7 +1777,10 @@ fn register_window_actions(
     window.add_action(&act_about);
 }
 
-fn open_command_palette(window: &adw::ApplicationWindow, mode_dropdown: &gtk4::DropDown) {
+fn open_command_palette(
+    window: &adw::ApplicationWindow,
+    mode_dropdown: &gtk4::DropDown,
+) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title("Command Palette")
         .content_width(480)
@@ -1837,6 +1998,7 @@ fn open_command_palette(window: &adw::ApplicationWindow, mode_dropdown: &gtk4::D
     dialog.set_child(Some(&vbox));
     dialog.present(Some(window));
     search.grab_focus();
+    dialog
 }
 
 fn open_save_dialog(
