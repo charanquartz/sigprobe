@@ -22,7 +22,9 @@ use std::sync::mpsc::Sender;
 
 const JTAG_SPEEDS_KHZ: &[u32] = &[100, 500, 1_000, 4_000, 12_000];
 const CHEETAH_MAX_KHZ: &[u32] = &[5_000, 10_000, 20_000, 40_000];
-const RENESAS_BAUDS: &[u32] = &[9_600, 38_400, 57_600, 115_200, 230_400, 460_800, 921_600];
+const RENESAS_BAUDS: &[u32] = &[
+    9_600, 19_200, 38_400, 57_600, 115_200, 230_400, 460_800, 921_600,
+];
 
 #[derive(Clone)]
 pub struct TargetDetailPage {
@@ -61,6 +63,7 @@ pub struct TargetDetailPage {
     last_extra_fp: Rc<RefCell<String>>,
     last_checks_fp: Rc<RefCell<String>>,
     last_devices: Rc<RefCell<Vec<TargetSnapshot>>>,
+    sync_params: Rc<dyn Fn(&ProbeConfig)>,
 }
 
 impl TargetDetailPage {
@@ -145,6 +148,7 @@ impl TargetDetailPage {
         let adapter_lbl = gtk4::Label::builder()
             .label("None attached")
             .xalign(0.0)
+            .width_chars(8)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         adapter_lbl.add_css_class("caption");
@@ -272,7 +276,7 @@ impl TargetDetailPage {
         let rail_meter = VoltageRailMeter::new();
 
         // === Row 3: Compact Hardware Parameter Toolbar ===
-        let param_bar = build_param_controls_row(
+        let (param_bar, sync_params) = build_param_controls_row(
             kind,
             Rc::clone(&config_state),
             Rc::clone(&on_config_changed),
@@ -477,6 +481,7 @@ impl TargetDetailPage {
             last_extra_fp: Rc::new(RefCell::new("__init__".to_string())),
             last_checks_fp: Rc::new(RefCell::new("__init__".to_string())),
             last_devices,
+            sync_params,
         };
 
         let p_flt = page.clone();
@@ -494,6 +499,10 @@ impl TargetDetailPage {
 
     pub fn widget(&self) -> &gtk4::ScrolledWindow {
         &self.root
+    }
+
+    pub fn sync_from_config(&self, cfg: &ProbeConfig) {
+        (self.sync_params)(cfg);
     }
 
     pub fn set_tab(&self, tab_name: &str) {
@@ -1075,30 +1084,33 @@ impl TargetDetailPage {
     }
 }
 
+type ConfigSyncFn = Rc<dyn Fn(&ProbeConfig)>;
+
 fn build_param_controls_row(
     kind: TargetKind,
     config_state: Rc<RefCell<ProbeConfig>>,
     on_config_changed: Rc<dyn Fn(ProbeConfig)>,
-) -> gtk4::Box {
+) -> (gtk4::Box, ConfigSyncFn) {
     let row = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
         .spacing(10)
         .build();
 
     let cfg_init = config_state.borrow().clone();
+    let syncing = Rc::new(Cell::new(false));
 
-    match kind {
+    let sync_fn: Rc<dyn Fn(&ProbeConfig)> = match kind {
         TargetKind::Jtag => {
             row.append(&dim_caption("TRANSPORT"));
             let tr_dd = gtk4::DropDown::from_strings(&["JTAG", "SWD"]);
-            tr_dd.set_selected(if cfg_init.jtag_transport == JtagTransport::Swd {
-                1
-            } else {
-                0
-            });
+            tr_dd.set_selected(u32::from(cfg_init.jtag_transport == JtagTransport::Swd));
             let c1 = Rc::clone(&config_state);
             let cb1 = Rc::clone(&on_config_changed);
+            let sy1 = Rc::clone(&syncing);
             tr_dd.connect_selected_notify(move |d| {
+                if sy1.get() {
+                    return;
+                }
                 let mut cfg = c1.borrow_mut();
                 cfg.jtag_transport = if d.selected() == 1 {
                     JtagTransport::Swd
@@ -1114,12 +1126,18 @@ fn build_param_controls_row(
                 gtk4::DropDown::from_strings(&["100 kHz", "500 kHz", "1 MHz", "4 MHz", "12 MHz"]);
             let spd_idx = JTAG_SPEEDS_KHZ
                 .iter()
-                .position(|&s| s == cfg_init.jtag_tck_khz)
-                .unwrap_or(2) as u32;
+                .enumerate()
+                .min_by_key(|(_, s)| (**s as i64 - cfg_init.jtag_tck_khz as i64).abs())
+                .map(|(i, _)| i as u32)
+                .unwrap_or(2);
             spd_dd.set_selected(spd_idx);
             let c2 = Rc::clone(&config_state);
             let cb2 = Rc::clone(&on_config_changed);
+            let sy2 = Rc::clone(&syncing);
             spd_dd.connect_selected_notify(move |d| {
+                if sy2.get() {
+                    return;
+                }
                 if let Some(&khz) = JTAG_SPEEDS_KHZ.get(d.selected() as usize) {
                     let mut cfg = c2.borrow_mut();
                     cfg.jtag_tck_khz = khz;
@@ -1130,14 +1148,16 @@ fn build_param_controls_row(
 
             row.append(&dim_caption("IDC HEADER"));
             let hdr_dd = gtk4::DropDown::from_strings(&["10-Pin Cortex", "20-Pin ARM"]);
-            hdr_dd.set_selected(if cfg_init.jtag_header == JtagHeaderLayout::Arm20Pin {
-                1
-            } else {
-                0
-            });
+            hdr_dd.set_selected(u32::from(
+                cfg_init.jtag_header == JtagHeaderLayout::Arm20Pin,
+            ));
             let c3 = Rc::clone(&config_state);
             let cb3 = Rc::clone(&on_config_changed);
+            let sy3 = Rc::clone(&syncing);
             hdr_dd.connect_selected_notify(move |d| {
+                if sy3.get() {
+                    return;
+                }
                 let mut cfg = c3.borrow_mut();
                 cfg.jtag_header = if d.selected() == 1 {
                     JtagHeaderLayout::Arm20Pin
@@ -1147,18 +1167,39 @@ fn build_param_controls_row(
                 cb3(cfg.clone());
             });
             row.append(&hdr_dd);
+
+            let sy = Rc::clone(&syncing);
+            Rc::new(move |cfg: &ProbeConfig| {
+                sy.set(true);
+                tr_dd.set_selected(u32::from(cfg.jtag_transport == JtagTransport::Swd));
+                let si = JTAG_SPEEDS_KHZ
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, s)| (**s as i64 - cfg.jtag_tck_khz as i64).abs())
+                    .map(|(i, _)| i as u32)
+                    .unwrap_or(2);
+                spd_dd.set_selected(si);
+                hdr_dd.set_selected(u32::from(cfg.jtag_header == JtagHeaderLayout::Arm20Pin));
+                sy.set(false);
+            })
         }
         TargetKind::Cheetah => {
             row.append(&dim_caption("MAX SPI"));
             let max_dd = gtk4::DropDown::from_strings(&["5 MHz", "10 MHz", "20 MHz", "40 MHz"]);
             let max_idx = CHEETAH_MAX_KHZ
                 .iter()
-                .position(|&s| s == cfg_init.cheetah_max_khz)
-                .unwrap_or(3) as u32;
+                .enumerate()
+                .min_by_key(|(_, s)| (**s as i64 - cfg_init.cheetah_max_khz as i64).abs())
+                .map(|(i, _)| i as u32)
+                .unwrap_or(3);
             max_dd.set_selected(max_idx);
             let c1 = Rc::clone(&config_state);
             let cb1 = Rc::clone(&on_config_changed);
+            let sy1 = Rc::clone(&syncing);
             max_dd.connect_selected_notify(move |d| {
+                if sy1.get() {
+                    return;
+                }
                 if let Some(&khz) = CHEETAH_MAX_KHZ.get(d.selected() as usize) {
                     let mut cfg = c1.borrow_mut();
                     cfg.cheetah_max_khz = khz;
@@ -1172,7 +1213,11 @@ fn build_param_controls_row(
             mode_dd.set_selected(u32::from(cfg_init.cheetah_spi_mode.min(3)));
             let c2 = Rc::clone(&config_state);
             let cb2 = Rc::clone(&on_config_changed);
+            let sy2 = Rc::clone(&syncing);
             mode_dd.connect_selected_notify(move |d| {
+                if sy2.get() {
+                    return;
+                }
                 let mut cfg = c2.borrow_mut();
                 cfg.cheetah_spi_mode = d.selected().min(3) as u8;
                 cb2(cfg.clone());
@@ -1181,14 +1226,16 @@ fn build_param_controls_row(
 
             row.append(&dim_caption("ORDER"));
             let ord_dd = gtk4::DropDown::from_strings(&["MSB", "LSB"]);
-            ord_dd.set_selected(if cfg_init.cheetah_bit_order == SpiBitOrder::LsbFirst {
-                1
-            } else {
-                0
-            });
+            ord_dd.set_selected(u32::from(
+                cfg_init.cheetah_bit_order == SpiBitOrder::LsbFirst,
+            ));
             let c3 = Rc::clone(&config_state);
             let cb3 = Rc::clone(&on_config_changed);
+            let sy3 = Rc::clone(&syncing);
             ord_dd.connect_selected_notify(move |d| {
+                if sy3.get() {
+                    return;
+                }
                 let mut cfg = c3.borrow_mut();
                 cfg.cheetah_bit_order = if d.selected() == 1 {
                     SpiBitOrder::LsbFirst
@@ -1204,7 +1251,11 @@ fn build_param_controls_row(
             ss_dd.set_selected(u32::from(cfg_init.cheetah_ss_line.min(2)));
             let c4 = Rc::clone(&config_state);
             let cb4 = Rc::clone(&on_config_changed);
+            let sy4 = Rc::clone(&syncing);
             ss_dd.connect_selected_notify(move |d| {
+                if sy4.get() {
+                    return;
+                }
                 let mut cfg = c4.borrow_mut();
                 cfg.cheetah_ss_line = d.selected().min(2) as u8;
                 cb4(cfg.clone());
@@ -1218,12 +1269,33 @@ fn build_param_controls_row(
                 .build();
             let c5 = Rc::clone(&config_state);
             let cb5 = Rc::clone(&on_config_changed);
+            let sy5 = Rc::clone(&syncing);
             pwr_sw.connect_active_notify(move |sw| {
+                if sy5.get() {
+                    return;
+                }
                 let mut cfg = c5.borrow_mut();
                 cfg.cheetah_target_power = sw.is_active();
                 cb5(cfg.clone());
             });
             row.append(&pwr_sw);
+
+            let sy = Rc::clone(&syncing);
+            Rc::new(move |cfg: &ProbeConfig| {
+                sy.set(true);
+                let mi = CHEETAH_MAX_KHZ
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, s)| (**s as i64 - cfg.cheetah_max_khz as i64).abs())
+                    .map(|(i, _)| i as u32)
+                    .unwrap_or(3);
+                max_dd.set_selected(mi);
+                mode_dd.set_selected(u32::from(cfg.cheetah_spi_mode.min(3)));
+                ord_dd.set_selected(u32::from(cfg.cheetah_bit_order == SpiBitOrder::LsbFirst));
+                ss_dd.set_selected(u32::from(cfg.cheetah_ss_line.min(2)));
+                pwr_sw.set_active(cfg.cheetah_target_power);
+                sy.set(false);
+            })
         }
         TargetKind::Renesas => {
             row.append(&dim_caption("FAMILY"));
@@ -1236,7 +1308,11 @@ fn build_param_controls_row(
             fam_dd.set_selected(fam_idx);
             let c1 = Rc::clone(&config_state);
             let cb1 = Rc::clone(&on_config_changed);
+            let sy1 = Rc::clone(&syncing);
             fam_dd.connect_selected_notify(move |d| {
+                if sy1.get() {
+                    return;
+                }
                 if let Some(&fam) = RenesasFamily::ALL.get(d.selected() as usize) {
                     let mut cfg = c1.borrow_mut();
                     cfg.renesas_family = fam;
@@ -1247,16 +1323,20 @@ fn build_param_controls_row(
 
             row.append(&dim_caption("SCIF BAUD"));
             let baud_dd = gtk4::DropDown::from_strings(&[
-                "9600", "38400", "57600", "115200", "230400", "460800", "921600",
+                "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600",
             ]);
             let baud_idx = RENESAS_BAUDS
                 .iter()
                 .position(|&b| b == cfg_init.renesas_baud)
-                .unwrap_or(3) as u32;
+                .unwrap_or(4) as u32;
             baud_dd.set_selected(baud_idx);
             let c2 = Rc::clone(&config_state);
             let cb2 = Rc::clone(&on_config_changed);
+            let sy2 = Rc::clone(&syncing);
             baud_dd.connect_selected_notify(move |d| {
+                if sy2.get() {
+                    return;
+                }
                 if let Some(&baud) = RENESAS_BAUDS.get(d.selected() as usize) {
                     let mut cfg = c2.borrow_mut();
                     cfg.renesas_baud = baud;
@@ -1264,10 +1344,26 @@ fn build_param_controls_row(
                 }
             });
             row.append(&baud_dd);
-        }
-    }
 
-    row
+            let sy = Rc::clone(&syncing);
+            Rc::new(move |cfg: &ProbeConfig| {
+                sy.set(true);
+                let fi = RenesasFamily::ALL
+                    .iter()
+                    .position(|&f| f == cfg.renesas_family)
+                    .unwrap_or(0) as u32;
+                fam_dd.set_selected(fi);
+                let bi = RENESAS_BAUDS
+                    .iter()
+                    .position(|&b| b == cfg.renesas_baud)
+                    .unwrap_or(4) as u32;
+                baud_dd.set_selected(bi);
+                sy.set(false);
+            })
+        }
+    };
+
+    (row, sync_fn)
 }
 
 fn build_interactive_workbench(

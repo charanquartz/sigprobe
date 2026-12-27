@@ -1,7 +1,9 @@
+pub mod agent_view;
 pub mod flash_view;
 pub mod lab_view;
 pub mod logs_view;
 pub mod overview;
+pub mod settings_view;
 pub mod target_detail;
 
 use gtk4::prelude::*;
@@ -249,6 +251,7 @@ pub fn make_metric_strip(items: &[(&str, &str)]) -> (gtk4::Box, Vec<gtk4::Label>
     strip.add_css_class("metric-strip");
 
     let mut labels = Vec::with_capacity(items.len());
+    let size_group = gtk4::SizeGroup::new(gtk4::SizeGroupMode::Horizontal);
     for (idx, (caption, initial)) in items.iter().enumerate() {
         if idx > 0 {
             let sep = gtk4::Separator::new(gtk4::Orientation::Vertical);
@@ -262,14 +265,21 @@ pub fn make_metric_strip(items: &[(&str, &str)]) -> (gtk4::Box, Vec<gtk4::Label>
             .hexpand(true)
             .build();
         cell.add_css_class("metric-cell");
+        size_group.add_widget(&cell);
 
-        let cap = gtk4::Label::builder().label(*caption).xalign(0.0).build();
+        let cap = gtk4::Label::builder()
+            .label(*caption)
+            .xalign(0.0)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
+            .width_chars(1)
+            .build();
         cap.add_css_class("metric-caption");
 
         let val = gtk4::Label::builder()
             .label(*initial)
             .xalign(0.0)
             .ellipsize(gtk4::pango::EllipsizeMode::End)
+            .width_chars(1)
             .build();
         val.add_css_class("metric-value");
         val.add_css_class("numeric");

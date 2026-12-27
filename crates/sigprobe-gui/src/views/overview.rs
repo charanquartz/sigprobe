@@ -93,6 +93,7 @@ impl OverviewPage {
         notice_lbl.add_css_class("caption");
         let demo_btn = gtk4::Button::builder()
             .label("Launch 6-Board Simulator")
+            .valign(gtk4::Align::Center)
             .build();
         demo_btn.add_css_class("btn-probe");
         let demo_cb = Rc::clone(&on_launch_fleet_demo);

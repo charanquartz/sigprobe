@@ -13,13 +13,15 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-const POLL_INTERVALS_MS: &[u64] = &[500, 1_000, 1_500, 3_000];
+const POLL_INTERVALS_MS: &[u64] = &[250, 500, 1_000, 1_500, 3_000, 5_000, 10_000];
 
 const UDEV_INSTALL_CMD: &str = "sudo cp assets/99-sigprobe.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger && sudo usermod -aG plugdev,dialout \"$USER\"";
 
 #[derive(Clone)]
 pub struct LogsPage {
     root: gtk4::ScrolledWindow,
+    poll_dd: gtk4::DropDown,
+    syncing: Rc<Cell<bool>>,
     log_list: gtk4::ListBox,
     rules_list: gtk4::ListBox,
     log_filter_mode: Rc<Cell<u8>>,
@@ -70,16 +72,20 @@ impl LogsPage {
             None::<&gtk4::Widget>,
         ));
 
-        let init_poll_idx = POLL_INTERVALS_MS
-            .iter()
-            .position(|&v| v == config_state.borrow().poll_interval_ms)
-            .unwrap_or(2) as u32;
-        let poll_dd = gtk4::DropDown::from_strings(&["500 ms", "1.0 s", "1.5 s", "3.0 s"]);
+        let syncing = Rc::new(Cell::new(false));
+        let init_poll_idx = closest_poll_index(config_state.borrow().poll_interval_ms);
+        let poll_dd = gtk4::DropDown::from_strings(&[
+            "250 ms", "500 ms", "1.0 s", "1.5 s", "3.0 s", "5.0 s", "10.0 s",
+        ]);
         poll_dd.set_selected(init_poll_idx);
         poll_dd.set_hexpand(true);
         let cfg_poll = Rc::clone(&config_state);
         let cb_poll = Rc::clone(&on_config_changed);
+        let sync_poll = Rc::clone(&syncing);
         poll_dd.connect_selected_notify(move |dd| {
+            if sync_poll.get() {
+                return;
+            }
             if let Some(&ms) = POLL_INTERVALS_MS.get(dd.selected() as usize) {
                 let mut cfg = cfg_poll.borrow_mut();
                 cfg.poll_interval_ms = ms;
@@ -309,8 +315,11 @@ impl LogsPage {
             .icon_name("utilities-terminal-symbolic")
             .label("Copy Install Cmd")
             .build();
-        let copy_cmd_btn = gtk4::Button::builder().child(&copy_cmd_content).build();
-        copy_cmd_btn.add_css_class("cmd-chip");
+        let copy_cmd_btn = gtk4::Button::builder()
+            .child(&copy_cmd_content)
+            .valign(gtk4::Align::Center)
+            .build();
+        copy_cmd_btn.add_css_class("btn-compact");
         let toast_cmd = Rc::clone(&on_toast);
         copy_cmd_btn.connect_clicked(move |_| {
             if let Some(display) = gdk::Display::default() {
@@ -323,8 +332,11 @@ impl LogsPage {
             .icon_name("edit-copy-symbolic")
             .label("Copy Rules")
             .build();
-        let copy_btn = gtk4::Button::builder().child(&copy_rules_content).build();
-        copy_btn.add_css_class("cmd-chip");
+        let copy_btn = gtk4::Button::builder()
+            .child(&copy_rules_content)
+            .valign(gtk4::Align::Center)
+            .build();
+        copy_btn.add_css_class("btn-compact");
         let toast_udev = Rc::clone(&on_toast);
         copy_btn.connect_clicked(move |_| {
             if let Some(display) = gdk::Display::default() {
@@ -380,6 +392,8 @@ impl LogsPage {
 
         let page = Self {
             root,
+            poll_dd,
+            syncing,
             log_list,
             rules_list,
             log_filter_mode,
@@ -414,6 +428,13 @@ impl LogsPage {
 
     pub fn widget(&self) -> &gtk4::ScrolledWindow {
         &self.root
+    }
+
+    pub fn sync_from_config(&self, cfg: &ProbeConfig) {
+        self.syncing.set(true);
+        self.poll_dd
+            .set_selected(closest_poll_index(cfg.poll_interval_ms));
+        self.syncing.set(false);
     }
 
     pub fn update(&self, snap: &BenchSnapshot) {
@@ -535,4 +556,13 @@ impl LogsPage {
             self.log_list.append(&row);
         }
     }
+}
+
+fn closest_poll_index(ms: u64) -> u32 {
+    POLL_INTERVALS_MS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, v)| (**v as i64 - ms as i64).abs())
+        .map(|(i, _)| i as u32)
+        .unwrap_or(3)
 }

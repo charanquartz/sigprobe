@@ -1285,10 +1285,17 @@ fn build_openocd_flash_args(
     Ok(args)
 }
 
-/// Base 60 s plus one second per 16 KiB, capped at 30 min, so big images are not killed mid-write.
-fn flash_timeout(bytes: usize) -> Duration {
+/// Base `min_secs` (default 60 s) plus one second per 16 KiB, capped at `max_secs` (default 30 min).
+fn flash_timeout(bytes: usize, config: &ProbeConfig) -> Duration {
+    let min_secs = config.flash_timeout_min_secs.clamp(10, 1_800);
+    let max_secs = config.flash_timeout_max_secs.max(min_secs).min(3_600);
     let extra = (bytes / (16 * 1024)) as u64;
-    (OPENOCD_FLASH_TIMEOUT + Duration::from_secs(extra)).min(Duration::from_secs(30 * 60))
+    let base = if min_secs > 0 {
+        Duration::from_secs(min_secs)
+    } else {
+        OPENOCD_FLASH_TIMEOUT
+    };
+    (base + Duration::from_secs(extra)).min(Duration::from_secs(max_secs))
 }
 
 fn run_openocd_flash_process(args: &[String], timeout: Duration) -> (bool, bool, String, u64) {
@@ -1507,11 +1514,14 @@ pub fn execute_flash_operation(
             };
             let (ok, timed_out, combined, ms) = run_openocd_flash_process(
                 &args,
-                flash_timeout(if job.full_bank_erase {
-                    16 * 1024 * 1024
-                } else {
-                    job.length
-                }),
+                flash_timeout(
+                    if job.full_bank_erase {
+                        16 * 1024 * 1024
+                    } else {
+                        job.length
+                    },
+                    probe_cfg,
+                ),
             );
             let summary = if timed_out {
                 format!("OpenOCD erase timed out after {ms} ms")
@@ -1564,7 +1574,7 @@ pub fn execute_flash_operation(
                 Err(e) => return err_result(op, false, slot_index, job.base_address, &e, steps),
             };
             let (ok, timed_out, combined, ms) =
-                run_openocd_flash_process(&args, flash_timeout(job.length));
+                run_openocd_flash_process(&args, flash_timeout(job.length, probe_cfg));
             let all_erased = ok && !combined.to_ascii_lowercase().contains("not erased");
             FlashOpResult {
                 op,
@@ -1690,8 +1700,10 @@ pub fn execute_flash_operation(
                     return err_result(op, false, slot_index, parsed.info.base_address, &e, steps);
                 }
             };
-            let (proc_ok, timed_out, combined, ms) =
-                run_openocd_flash_process(&args, flash_timeout(parsed.info.payload_bytes));
+            let (proc_ok, timed_out, combined, ms) = run_openocd_flash_process(
+                &args,
+                flash_timeout(parsed.info.payload_bytes, probe_cfg),
+            );
             if let Some(tmp) = staged_bin {
                 let _ = fs::remove_file(tmp);
             }
@@ -1769,7 +1781,7 @@ pub fn execute_flash_operation(
                 Err(e) => return err_result(op, false, slot_index, job.base_address, &e, steps),
             };
             let (ok, timed_out, combined, ms) =
-                run_openocd_flash_process(&args, flash_timeout(job.length));
+                run_openocd_flash_process(&args, flash_timeout(job.length, probe_cfg));
             let read_bytes = if ok { fs::read(&out_file).ok() } else { None };
             let (target_crc, target_sha, preview, count) = match read_bytes {
                 Some(ref data) => (

@@ -8,6 +8,11 @@ use sigprobe_core::flasher::{
     parse_byte_length, parse_u64_addr,
 };
 use sigprobe_core::jtag::run_openocd_tcl_command;
+use sigprobe_core::mcp::{
+    McpServer, McpServerOptions, default_audit_log_path, diagnose_snapshot,
+    generate_mcp_client_config_with_transport, probe_catalog_json,
+};
+use sigprobe_core::mcp_http::{McpHttpConfig, run_mcp_http_blocking};
 use sigprobe_core::model::{
     BenchSnapshot, CheckSeverity, ConnectionState, FaultProfile, JtagHeaderLayout, JtagTransport,
     ProbeConfig, RenesasFamily, TargetKind,
@@ -19,6 +24,7 @@ use sigprobe_core::report::{
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -79,6 +85,21 @@ enum CliMode {
     SimIntermittentUsb,
     SimCheetahMiso,
     SimRenesasUart,
+}
+
+impl CliMode {
+    fn as_flag(self) -> &'static str {
+        match self {
+            CliMode::Live => "live",
+            CliMode::SimFleet => "sim-fleet",
+            CliMode::SimNominal => "sim-nominal",
+            CliMode::SimWeakJtag => "sim-weak-jtag",
+            CliMode::SimFloatingVtref => "sim-floating-vtref",
+            CliMode::SimIntermittentUsb => "sim-intermittent-usb",
+            CliMode::SimCheetahMiso => "sim-cheetah-miso",
+            CliMode::SimRenesasUart => "sim-renesas-uart",
+        }
+    }
 }
 
 impl From<CliMode> for FaultProfile {
@@ -382,6 +403,66 @@ enum Commands {
     },
     /// Print Linux udev rules for non-root USB and serial access
     UdevRules,
+    /// Run a stateless MCP 2026-07-28 JSON-RPC 2.0 server over stdio (with legacy handshake support)
+    Mcp {
+        /// Enable destructive flash write/erase tools (still requires confirm=true or MRTR elicitation)
+        #[arg(long)]
+        allow_writes: bool,
+        /// Custom JSONL audit log path (defaults to XDG state sigprobe/agent-events.jsonl)
+        #[arg(long)]
+        audit_log: Option<PathBuf>,
+        /// Disable writing tool-call events to the JSONL audit log
+        #[arg(long)]
+        no_audit_log: bool,
+    },
+    /// Run a stateless MCP 2026-07-28 Streamable HTTP server (`POST /mcp`, `GET /health`)
+    McpHttp {
+        /// Bind address (default localhost-only for security)
+        #[arg(long, default_value = "127.0.0.1:8787")]
+        bind: String,
+        /// Enable destructive flash write/erase tools (still requires confirm=true or MRTR elicitation)
+        #[arg(long)]
+        allow_writes: bool,
+        /// Additional allowed HTTP Origin values (localhost/127.0.0.1 are always allowed)
+        #[arg(long = "allowed-origin")]
+        allowed_origins: Vec<String>,
+        /// Optional Bearer token required on POST /mcp
+        #[arg(long)]
+        auth_token: Option<String>,
+        /// Custom JSONL audit log path
+        #[arg(long)]
+        audit_log: Option<PathBuf>,
+        /// Disable writing tool-call events to the JSONL audit log
+        #[arg(long)]
+        no_audit_log: bool,
+    },
+    /// Run structured root-cause fault diagnosis with remediation commands & next tool calls
+    Diagnose {
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print ready-to-paste MCP client configuration for Antigravity, Claude, Codex, or Cursor
+    AgentConfig {
+        /// Target AI agent client format
+        #[arg(long, default_value = "antigravity")]
+        client: String,
+        /// Transport mode: `stdio` or `http` (Streamable HTTP)
+        #[arg(long, default_value = "stdio")]
+        transport: String,
+        /// Endpoint URL used when `--transport http`
+        #[arg(long, default_value = "http://127.0.0.1:8787/mcp")]
+        url: String,
+        /// Include --allow-writes in generated stdio MCP server args
+        #[arg(long)]
+        allow_writes: bool,
+    },
+    /// Print machine-readable catalog of supported probes, flash presets, formats, and MCP tools
+    Capabilities {
+        /// Output compact single-line JSON
+        #[arg(long)]
+        compact: bool,
+    },
 }
 
 fn fmt_state(state: ConnectionState, color: bool) -> &'static str {
@@ -1208,6 +1289,137 @@ fn main() -> ExitCode {
         Commands::UdevRules => {
             print!("{UDEV_RULES_TEMPLATE}");
         }
+        Commands::Mcp {
+            allow_writes,
+            audit_log,
+            no_audit_log,
+        } => {
+            let audit_log_path = if no_audit_log {
+                None
+            } else {
+                Some(audit_log.unwrap_or_else(default_audit_log_path))
+            };
+            let mut server = McpServer::new(
+                profile,
+                config,
+                McpServerOptions {
+                    allow_writes,
+                    audit_log_path,
+                    source: "mcp".into(),
+                },
+            );
+            if let Err(e) = server.run_stdio() {
+                eprintln!("MCP server error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+        Commands::McpHttp {
+            bind,
+            allow_writes,
+            allowed_origins,
+            auth_token,
+            audit_log,
+            no_audit_log,
+        } => {
+            let audit_log_path = if no_audit_log {
+                None
+            } else {
+                Some(audit_log.unwrap_or_else(default_audit_log_path))
+            };
+            let server = Arc::new(Mutex::new(McpServer::new(
+                profile,
+                config,
+                McpServerOptions {
+                    allow_writes,
+                    audit_log_path,
+                    source: "http".into(),
+                },
+            )));
+            if let Err(e) = run_mcp_http_blocking(
+                server,
+                McpHttpConfig {
+                    bind,
+                    allowed_origins,
+                    auth_token,
+                },
+            ) {
+                eprintln!("MCP HTTP server error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+        Commands::Diagnose { json } => {
+            let snap = monitor.sample(true);
+            let report = diagnose_snapshot(&snap);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).expect("serialize diagnose report")
+                );
+            } else {
+                println!(
+                    "SigProbe Diagnosis | {} | Health: {}% | Connected: {}/{} | Findings: {}",
+                    report.mode,
+                    report.health_pct,
+                    report.connected,
+                    report.total,
+                    report.findings.len()
+                );
+                for note in &report.host_notes {
+                    println!("  Host: {note}");
+                }
+                for f in &report.findings {
+                    println!(
+                        "\n[{}] {} — {}",
+                        f.severity.to_ascii_uppercase(),
+                        f.target,
+                        f.title
+                    );
+                    println!("  Evidence: {}", f.evidence);
+                    for r in &f.remediation {
+                        println!("  Fix: {r}");
+                    }
+                    if !f.suggested_tools.is_empty() {
+                        println!("  Next tools: {}", f.suggested_tools.join(", "));
+                    }
+                }
+            }
+            if report.findings.iter().any(|f| f.severity == "fail") {
+                return ExitCode::from(2);
+            }
+        }
+        Commands::AgentConfig {
+            client,
+            transport,
+            url,
+            allow_writes,
+        } => {
+            let exe = std::env::current_exe()
+                .ok()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "sigprobe-cli".into());
+            print!(
+                "{}",
+                generate_mcp_client_config_with_transport(
+                    &client,
+                    &exe,
+                    cli.mode.as_flag(),
+                    allow_writes,
+                    &transport,
+                    &url,
+                )
+            );
+            println!();
+        }
+        Commands::Capabilities { compact } => {
+            let cat = probe_catalog_json();
+            let text = if compact {
+                serde_json::to_string(&cat)
+            } else {
+                serde_json::to_string_pretty(&cat)
+            }
+            .expect("serialize capabilities");
+            println!("{text}");
+        }
     }
 
     ExitCode::SUCCESS
@@ -1301,5 +1513,38 @@ mod tests {
         ])
         .expect("parse flash write");
         assert!(matches!(c4.command, Commands::Flash { .. }));
+
+        let c5 = Cli::try_parse_from([
+            "sigprobe-cli",
+            "--mode",
+            "sim-fleet",
+            "mcp",
+            "--allow-writes",
+        ])
+        .expect("parse mcp");
+        assert!(matches!(c5.command, Commands::Mcp { .. }));
+
+        let c6 = Cli::try_parse_from([
+            "sigprobe-cli",
+            "--mode",
+            "sim-weak-jtag",
+            "diagnose",
+            "--json",
+        ])
+        .expect("parse diagnose");
+        assert!(matches!(c6.command, Commands::Diagnose { .. }));
+
+        let c7 = Cli::try_parse_from([
+            "sigprobe-cli",
+            "--mode",
+            "sim-fleet",
+            "mcp-http",
+            "--bind",
+            "127.0.0.1:8799",
+            "--allowed-origin",
+            "http://localhost:3000",
+        ])
+        .expect("parse mcp-http");
+        assert!(matches!(c7.command, Commands::McpHttp { .. }));
     }
 }

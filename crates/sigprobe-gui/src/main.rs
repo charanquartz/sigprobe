@@ -3,10 +3,12 @@ mod views;
 mod widgets;
 
 use crate::app::{WorkerCommand, WorkerEvent, spawn_bench_worker};
+use crate::views::agent_view::AgentPage;
 use crate::views::flash_view::FlashPage;
 use crate::views::lab_view::{BaselineLoader, LabPage};
 use crate::views::logs_view::LogsPage;
 use crate::views::overview::OverviewPage;
+use crate::views::settings_view::SettingsPage;
 use crate::views::target_detail::TargetDetailPage;
 use crate::views::{make_status_dot, set_dot_style, state_dot_css};
 use gtk4::gdk;
@@ -16,7 +18,9 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use sigprobe_core::baseline::GoldenBaseline;
-use sigprobe_core::model::{BenchSnapshot, ConnectionState, FaultProfile, ProbeConfig, TargetKind};
+use sigprobe_core::model::{
+    BenchSnapshot, ConnectionState, FaultProfile, ProbeConfig, TargetKind, ThemeMode,
+};
 use sigprobe_core::report::{export_csv, export_json, export_markdown};
 use std::cell::RefCell;
 use std::fs;
@@ -94,14 +98,452 @@ switch:checked {
     background-color: var(--accent-bg-color);
 }
 
+/* =========================================================================
+ * Unified 4-Tier Button & Status System (Linear / Zed / Saleae inspired)
+ * - Rounded rects (7px / 6px) = clickable actions; pills (999px) = status
+ * - Strict optical height rhythm: 32px standard, 26px compact, 24px chip
+ * - Scope carefully to exclude windowcontrols, stackswitcher, and spinbutton
+ * ========================================================================= */
+
+button {
+    border-radius: 7px;
+    font-weight: 600;
+    font-size: 12.5px;
+    min-height: 32px;
+    padding: 0 12px;
+    background-color: #1c222d;
+    background-image: none;
+    border: 1px solid #2d3647;
+    color: #dbe4ef;
+    box-shadow: none;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+button:hover {
+    background-color: #252d3c;
+    border-color: #414f68;
+    color: #f0f6fc;
+}
+
+button:active {
+    background-color: #161b23;
+    border-color: #4a5a75;
+}
+
+button:focus-visible {
+    outline: 2px solid alpha(#58a6ff, 0.65);
+    outline-offset: 1px;
+}
+
+button:disabled {
+    opacity: 0.45;
+}
+
+window.sigprobe-light button {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #1e293b;
+}
+
+window.sigprobe-light button:hover {
+    background-color: #f1f5f9;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
+
+window.sigprobe-light button:active {
+    background-color: #e2e8f0;
+    border-color: #64748b;
+}
+
+/* Primary filled action */
 button.suggested-action {
     background-color: var(--accent-bg-color);
+    border: 1px solid alpha(#79c0ff, 0.30);
     color: var(--accent-fg-color);
     font-weight: 600;
+    padding: 0 14px;
 }
 
 button.suggested-action:hover {
     background-color: #4493ff;
+    border-color: alpha(#a5d6ff, 0.45);
+}
+
+button.suggested-action:active {
+    background-color: #1f6feb;
+}
+
+window.sigprobe-light button.suggested-action {
+    background-color: #2563eb;
+    border-color: #1d4ed8;
+    color: #ffffff;
+}
+
+window.sigprobe-light button.suggested-action:hover {
+    background-color: #1d4ed8;
+    border-color: #1e40af;
+    color: #ffffff;
+}
+
+window.sigprobe-light button.suggested-action:active {
+    background-color: #1e40af;
+    color: #ffffff;
+}
+
+/* Solid destructive action */
+button.destructive-action {
+    background-color: #c93c37;
+    border: 1px solid alpha(#ff7b72, 0.32);
+    color: #ffffff;
+    font-weight: 600;
+    padding: 0 14px;
+}
+
+button.destructive-action:hover {
+    background-color: #e5534b;
+    border-color: alpha(#ffa198, 0.45);
+}
+
+button.destructive-action:active {
+    background-color: #b62324;
+}
+
+window.sigprobe-light button.destructive-action {
+    background-color: #cf222e;
+    border-color: #a40e26;
+    color: #ffffff;
+}
+
+window.sigprobe-light button.destructive-action:hover {
+    background-color: #a40e26;
+    border-color: #82071e;
+    color: #ffffff;
+}
+
+/* Ghost / flat icon and inline buttons */
+button.flat,
+window.sigprobe-light button.flat,
+headerbar button.flat,
+window.sigprobe-light headerbar button.flat,
+headerbar menubutton > button,
+window.sigprobe-light headerbar menubutton > button,
+headerbar button.image-button.toggle,
+window.sigprobe-light headerbar button.image-button.toggle {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: alpha(@window_fg_color, 0.78);
+    padding: 0 8px;
+}
+
+button.flat:hover,
+window.sigprobe-light button.flat:hover,
+headerbar button.flat:hover,
+window.sigprobe-light headerbar button.flat:hover,
+headerbar menubutton > button:hover,
+window.sigprobe-light headerbar menubutton > button:hover,
+headerbar button.image-button.toggle:hover,
+window.sigprobe-light headerbar button.image-button.toggle:hover {
+    background-color: alpha(@window_fg_color, 0.08);
+    border-color: transparent;
+    color: var(--window-fg-color);
+}
+
+button.flat:active,
+window.sigprobe-light button.flat:active,
+headerbar button.flat:active,
+window.sigprobe-light headerbar button.flat:active,
+headerbar button.image-button.toggle:checked,
+window.sigprobe-light headerbar button.image-button.toggle:checked {
+    background-color: alpha(@window_fg_color, 0.14);
+    border-color: alpha(@window_fg_color, 0.10);
+    color: var(--window-fg-color);
+}
+
+/* Keep Libadwaita toast dismiss button flush inside dark toast pill */
+toast button,
+toast button.flat,
+window.sigprobe-light toast button,
+window.sigprobe-light toast button.flat {
+    background-color: transparent;
+    border: none;
+    color: #e6edf3;
+    min-height: 24px;
+    min-width: 24px;
+    padding: 0 4px;
+    border-radius: 999px;
+}
+
+toast button:hover,
+toast button.flat:hover,
+window.sigprobe-light toast button:hover,
+window.sigprobe-light toast button.flat:hover {
+    background-color: alpha(#ffffff, 0.16);
+    border: none;
+    color: #ffffff;
+}
+
+/* Keep mode dropdown in headerbar styled as a crisp bordered control */
+headerbar dropdown > button.toggle {
+    background-color: #1c222d;
+    border: 1px solid #2d3647;
+    color: #dbe4ef;
+    padding: 0 10px;
+}
+
+headerbar dropdown > button.toggle:hover {
+    background-color: #252d3c;
+    border-color: #414f68;
+}
+
+window.sigprobe-light headerbar dropdown > button.toggle {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #1e293b;
+}
+
+window.sigprobe-light headerbar dropdown > button.toggle:hover {
+    background-color: #f1f5f9;
+    border-color: #94a3b8;
+}
+
+/* Native circular window controls: keep outer button transparent so Adwaita's
+ * inner `> image` renders a true 24×24 circle (no oval pill, double ring, or clipping). */
+headerbar windowcontrols,
+window.sigprobe-light headerbar windowcontrols {
+    margin-left: 8px;
+    margin-right: 4px;
+    border-spacing: 0;
+}
+
+headerbar windowcontrols > button,
+window.sigprobe-light headerbar windowcontrols > button {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    margin: 0 3px;
+    min-height: 24px;
+    min-width: 24px;
+    color: alpha(@window_fg_color, 0.78);
+}
+
+headerbar windowcontrols > button:hover,
+headerbar windowcontrols > button:active,
+window.sigprobe-light headerbar windowcontrols > button:hover,
+window.sigprobe-light headerbar windowcontrols > button:active {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+headerbar windowcontrols > button > image,
+window.sigprobe-light headerbar windowcontrols > button > image {
+    background-color: alpha(@window_fg_color, 0.08);
+    border-radius: 999px;
+    padding: 0;
+    min-width: 24px;
+    min-height: 24px;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+headerbar windowcontrols > button:hover > image,
+window.sigprobe-light headerbar windowcontrols > button:hover > image {
+    background-color: alpha(@window_fg_color, 0.16);
+    color: var(--window-fg-color);
+}
+
+headerbar windowcontrols > button:active > image,
+window.sigprobe-light headerbar windowcontrols > button:active > image {
+    background-color: alpha(@window_fg_color, 0.22);
+}
+
+headerbar windowcontrols > button.close:hover > image,
+window.sigprobe-light headerbar windowcontrols > button.close:hover > image {
+    background-color: #e5534b;
+    color: #ffffff;
+}
+
+/* Clean embedded spinbutton stepper buttons (no double border inside spinbutton) */
+spinbutton > button,
+window.sigprobe-light spinbutton > button {
+    min-height: 26px;
+    min-width: 28px;
+    padding: 0;
+    border: none;
+    border-left: 1px solid alpha(@window_fg_color, 0.12);
+    border-radius: 0;
+    background-color: transparent;
+    color: alpha(@window_fg_color, 0.80);
+}
+
+spinbutton > button:hover,
+window.sigprobe-light spinbutton > button:hover {
+    background-color: alpha(@window_fg_color, 0.08);
+    color: var(--window-fg-color);
+}
+
+/* MenuButton wrapper stays transparent; style the inner togglebutton */
+menubutton {
+    background-color: transparent;
+    border: none;
+    padding: 0;
+    box-shadow: none;
+}
+
+/* Seamless linked button groups (collapse shared 1px dividers) */
+.linked > button {
+    border-radius: 0;
+    margin-left: -1px;
+}
+
+.linked > button:first-child {
+    border-top-left-radius: 7px;
+    border-bottom-left-radius: 7px;
+    margin-left: 0;
+}
+
+.linked > button:last-child {
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 7px;
+}
+
+.linked > button:only-child {
+    border-radius: 7px;
+    margin-left: 0;
+}
+
+/* Row / card compact secondary button (Read, Try, Get, Browse, Sample, Hash Gate) */
+button.btn-compact,
+menubutton.btn-compact > button {
+    min-height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 6px;
+    background-color: #1c222d;
+    border: 1px solid #2d3647;
+    color: #cbd5e1;
+}
+
+button.btn-compact:hover,
+menubutton.btn-compact > button:hover {
+    background-color: #252d3c;
+    border-color: #414f68;
+    color: #f0f6fc;
+}
+
+window.sigprobe-light button.btn-compact,
+window.sigprobe-light menubutton.btn-compact > button {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #334155;
+}
+
+window.sigprobe-light button.btn-compact:hover,
+window.sigprobe-light menubutton.btn-compact > button:hover {
+    background-color: #f1f5f9;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
+
+/* Active Hash Gate state (subtle amber indicator when expected hash is armed) */
+menubutton.btn-hash-active > button {
+    background-color: alpha(#d29922, 0.14);
+    border: 1px solid alpha(#e3b341, 0.42);
+    color: #e3b341;
+}
+
+window.sigprobe-light menubutton.btn-hash-active > button {
+    background-color: alpha(#9a6700, 0.10);
+    border: 1px solid alpha(#9a6700, 0.36);
+    color: #9a6700;
+}
+
+/* Calm status pill for Settings Auto-save (distinguished from 7px action buttons) */
+.autosave-pill {
+    min-height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background-color: alpha(#2ea043, 0.10);
+    border: 1px solid alpha(#3fb950, 0.28);
+    color: #56d364;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.autosave-pill.is-fresh {
+    background-color: alpha(#2ea043, 0.22);
+    border-color: alpha(#3fb950, 0.55);
+}
+
+window.sigprobe-light .autosave-pill {
+    background-color: alpha(#1a7f37, 0.08);
+    border-color: alpha(#1a7f37, 0.26);
+    color: #1a7f37;
+}
+
+window.sigprobe-light .autosave-pill.is-fresh {
+    background-color: alpha(#1a7f37, 0.16);
+    border-color: alpha(#1a7f37, 0.48);
+}
+
+/* Subtle danger-zone card in Settings Backup & Reset */
+.panel-danger {
+    background-color: alpha(#f85149, 0.05);
+    border: 1px solid alpha(#f85149, 0.28);
+    border-radius: 10px;
+    padding: 14px 16px;
+}
+
+window.sigprobe-light .panel-danger {
+    background-color: alpha(#cf222e, 0.04);
+    border: 1px solid alpha(#cf222e, 0.25);
+}
+
+/* Settings sidebar row polish */
+.settings-nav row {
+    padding: 4px 2px;
+}
+
+.settings-nav row:selected {
+    background-color: #1c2330;
+    box-shadow: inset 2px 0 0 0 #58a6ff;
+}
+
+window.sigprobe-light .settings-nav row:selected {
+    background-color: #dce6f5;
+    box-shadow: inset 2px 0 0 0 #2563eb;
+}
+
+/* Dropdown inner button matches standard button rhythm */
+dropdown > button {
+    min-height: 32px;
+    border-radius: 7px;
+    font-weight: 500;
+}
+
+/* Keep headerbar controls optically crisp at 30px height */
+headerbar button.btn-probe,
+headerbar button.cmd-chip,
+headerbar button.flat,
+headerbar button.image-button.toggle,
+headerbar menubutton > button,
+headerbar dropdown > button {
+    min-height: 30px;
+}
+
+/* Keep entry clear/peek buttons flush inside text entries */
+entry button,
+window.sigprobe-light entry button {
+    min-height: 22px;
+    min-width: 22px;
+    padding: 0 4px;
+    border: none;
+    background-color: transparent;
+    color: alpha(@window_fg_color, 0.65);
 }
 
 progressbar > trough {
@@ -148,39 +590,62 @@ headerbar {
     letter-spacing: -0.1px;
 }
 
-.btn-probe {
+button.btn-probe {
     background-color: alpha(#2f81f7, 0.14);
-    border: 1px solid alpha(#58a6ff, 0.34);
+    border: 1px solid alpha(#58a6ff, 0.36);
     color: #79c0ff;
     font-weight: 600;
 }
 
-.btn-probe:hover {
+button.btn-probe:hover {
     background-color: alpha(#2f81f7, 0.24);
     border-color: #58a6ff;
+    color: #a5d6ff;
 }
 
-window.sigprobe-light .btn-probe {
-    background-color: alpha(#2563eb, 0.10);
+button.btn-probe:active {
+    background-color: alpha(#2f81f7, 0.30);
+}
+
+window.sigprobe-light button.btn-probe {
+    background-color: alpha(#2563eb, 0.08);
     border: 1px solid alpha(#2563eb, 0.30);
     color: #1d4ed8;
 }
 
-.btn-erase-caution {
-    background-color: alpha(#f85149, 0.10);
-    border: 1px solid alpha(#f85149, 0.32);
+window.sigprobe-light button.btn-probe:hover {
+    background-color: alpha(#2563eb, 0.15);
+    border-color: alpha(#2563eb, 0.48);
+    color: #1e40af;
+}
+
+button.btn-erase-caution,
+menubutton.btn-erase-caution > button {
+    background-color: alpha(#f85149, 0.11);
+    border: 1px solid alpha(#f85149, 0.36);
     color: #ff7b72;
     font-weight: 600;
 }
 
-.btn-erase-caution:hover {
-    background-color: alpha(#f85149, 0.20);
+button.btn-erase-caution:hover,
+menubutton.btn-erase-caution > button:hover {
+    background-color: alpha(#f85149, 0.22);
     border-color: #f85149;
+    color: #ffa198;
 }
 
-window.sigprobe-light .btn-erase-caution {
+window.sigprobe-light button.btn-erase-caution,
+window.sigprobe-light menubutton.btn-erase-caution > button {
+    background-color: alpha(#cf222e, 0.08);
+    border-color: alpha(#cf222e, 0.32);
     color: #cf222e;
-    border-color: alpha(#cf222e, 0.35);
+}
+
+window.sigprobe-light button.btn-erase-caution:hover,
+window.sigprobe-light menubutton.btn-erase-caution > button:hover {
+    background-color: alpha(#cf222e, 0.14);
+    border-color: #cf222e;
+    color: #a40e26;
 }
 
 /* Grouped precision sidebar (Linear / Zed inspired — single-line, quiet monochrome) */
@@ -380,10 +845,11 @@ window.sigprobe-light stackswitcher.sigprobe-tabs {
     border: 1px solid #cfd8e5;
 }
 
+stackswitcher.sigprobe-tabs > button,
 stackswitcher.sigprobe-tabs > togglebutton {
     border-radius: 6px;
     min-height: 28px;
-    padding: 2px 12px;
+    padding: 0 12px;
     font-size: 12.5px;
     font-weight: 600;
     background-color: transparent;
@@ -392,14 +858,23 @@ stackswitcher.sigprobe-tabs > togglebutton {
     color: alpha(@window_fg_color, 0.62);
 }
 
+stackswitcher.sigprobe-tabs > button:hover,
+stackswitcher.sigprobe-tabs > togglebutton:hover {
+    background-color: alpha(@window_fg_color, 0.06);
+    color: var(--window-fg-color);
+}
+
+stackswitcher.sigprobe-tabs > button:checked,
 stackswitcher.sigprobe-tabs > togglebutton:checked {
     background-color: #212836;
     color: var(--window-fg-color);
 }
 
+window.sigprobe-light stackswitcher.sigprobe-tabs > button:checked,
 window.sigprobe-light stackswitcher.sigprobe-tabs > togglebutton:checked {
     background-color: #ffffff;
     color: #111827;
+    box-shadow: 0 1px 2px alpha(#0f172a, 0.08);
 }
 
 /* Hairline telemetry strip */
@@ -416,6 +891,17 @@ window.sigprobe-light .metric-strip {
 
 .metric-cell {
     padding: 9px 14px;
+}
+
+paned.sigprobe-split > separator {
+    background-color: transparent;
+    background-image: none;
+    min-width: 1px;
+    transition: background-color 140ms ease;
+}
+
+paned.sigprobe-split > separator:hover {
+    background-color: alpha(#58a6ff, 0.35);
 }
 
 .metric-caption {
@@ -602,26 +1088,34 @@ window.sigprobe-light .code-well {
     border: 1px solid #cfd8e5;
 }
 
-.cmd-chip {
-    background-color: #181e28;
+/* Preset / shortcut chip (strictly for terminal presets, RPC presets & Ctrl+K) */
+button.cmd-chip {
+    background-color: #161b24;
     border: 1px solid #2a3344;
     color: #a9b8cc;
     border-radius: 6px;
-    padding: 2px 8px;
+    padding: 0 9px;
     min-height: 24px;
-    font-size: 11px;
+    font-size: 11.5px;
+    font-weight: 500;
 }
 
-.cmd-chip:hover {
+button.cmd-chip:hover {
     background-color: #212938;
     border-color: #41506b;
     color: #e6edf3;
 }
 
-window.sigprobe-light .cmd-chip {
-    background-color: #ffffff;
-    border: 1px solid #cfd8e5;
+window.sigprobe-light button.cmd-chip {
+    background-color: #f8fafc;
+    border: 1px solid #cbd5e1;
     color: #334155;
+}
+
+window.sigprobe-light button.cmd-chip:hover {
+    background-color: #e2e8f0;
+    border-color: #94a3b8;
+    color: #0f172a;
 }
 
 /* Bottom status bar */
@@ -813,7 +1307,14 @@ fn install_and_register_app_icon(display: &gdk::Display) {
 }
 
 fn main() -> glib::ExitCode {
-    let application = adw::Application::builder().application_id(APP_ID).build();
+    let mut flags = gio::ApplicationFlags::FLAGS_NONE;
+    if std::env::var_os("SIGPROBE_CAPTURE_SCREENSHOTS").is_some() {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
+    let application = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(flags)
+        .build();
 
     application.connect_startup(|app| {
         if let Some(display) = gdk::Display::default() {
@@ -840,6 +1341,8 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.nav-4", &["<Primary>5"]);
         app.set_accels_for_action("win.nav-5", &["<Primary>6"]);
         app.set_accels_for_action("win.nav-6", &["<Primary>7"]);
+        app.set_accels_for_action("win.nav-7", &["<Primary>8"]);
+        app.set_accels_for_action("win.nav-8", &["<Primary>9"]);
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
 
         let quit = gio::SimpleAction::new("quit", None);
@@ -862,18 +1365,43 @@ fn build_ui(app: &adw::Application) {
         return;
     }
 
-    // Set ForceDark AFTER AdwApplication::startup has initialized Libadwaita & Display.
-    let style_mgr = adw::StyleManager::default();
-    style_mgr.set_color_scheme(adw::ColorScheme::ForceDark);
-
+    // Load config and apply persisted Theme AFTER AdwApplication::startup initializes Libadwaita.
     let (cmd_tx, evt_rx, initial_cfg) = spawn_bench_worker();
+    let style_mgr = adw::StyleManager::default();
+    let win_theme_slot: Rc<RefCell<Option<adw::ApplicationWindow>>> = Rc::new(RefCell::new(None));
+    let wt_slot = Rc::clone(&win_theme_slot);
+    let apply_theme: Rc<dyn Fn(ThemeMode)> = Rc::new(move |tm: ThemeMode| {
+        let scheme = match tm {
+            ThemeMode::Dark => adw::ColorScheme::ForceDark,
+            ThemeMode::Light => adw::ColorScheme::ForceLight,
+            ThemeMode::System => adw::ColorScheme::Default,
+        };
+        let mgr = adw::StyleManager::default();
+        mgr.set_color_scheme(scheme);
+        if let Some(w) = wt_slot.borrow().as_ref() {
+            if mgr.is_dark() {
+                w.remove_css_class("sigprobe-light");
+                w.add_css_class("sigprobe-dark");
+            } else {
+                w.remove_css_class("sigprobe-dark");
+                w.add_css_class("sigprobe-light");
+            }
+        }
+    });
+    apply_theme(initial_cfg.theme_mode);
+
+    let init_default_mode = initial_cfg.default_mode;
+    let init_paused = initial_cfg.start_paused;
     let latest_snap: Rc<RefCell<Option<BenchSnapshot>>> = Rc::new(RefCell::new(None));
     let config_state: Rc<RefCell<ProbeConfig>> = Rc::new(RefCell::new(initial_cfg));
 
     let toast_overlay = adw::ToastOverlay::new();
     let toast_ref = toast_overlay.clone();
+    let toast_cfg = Rc::clone(&config_state);
     let on_toast: Rc<dyn Fn(&str)> = Rc::new(move |msg: &str| {
-        toast_ref.add_toast(adw::Toast::new(msg));
+        if toast_cfg.borrow().show_toasts {
+            toast_ref.add_toast(adw::Toast::new(msg));
+        }
     });
 
     let stack = gtk4::Stack::builder()
@@ -896,10 +1424,14 @@ fn build_ui(app: &adw::Application) {
         make_nav_row("computer-symbolic", "Renesas Board", "—");
     let (row_flash, stat_flash, dot_flash) =
         make_nav_row("drive-harddisk-solidstate-symbolic", "Flash Programmer", "");
+    let (row_agent, stat_agent, dot_agent) =
+        make_nav_row("system-run-symbolic", "Agent Hub", "MCP");
     let (row_lab, stat_lab, dot_lab) =
         make_nav_row("applications-science-symbolic", "Bench Lab", "");
     let (row_logs, stat_logs, dot_logs) =
         make_nav_row("utilities-terminal-symbolic", "Logs & Setup", "0");
+    let (row_settings, _stat_settings, _dot_settings) =
+        make_nav_row("preferences-system-symbolic", "Settings", "");
 
     sidebar_list.append(&make_nav_section("WORKSPACE"));
     sidebar_list.append(&row_overview);
@@ -910,8 +1442,11 @@ fn build_ui(app: &adw::Application) {
     sidebar_list.append(&make_nav_section("INSTRUMENTS"));
     sidebar_list.append(&row_flash);
     sidebar_list.append(&row_lab);
+    sidebar_list.append(&make_nav_section("AUTOMATION"));
+    sidebar_list.append(&row_agent);
     sidebar_list.append(&make_nav_section("SYSTEM"));
     sidebar_list.append(&row_logs);
+    sidebar_list.append(&row_settings);
     sidebar_list.select_row(Some(&row_overview));
 
     let nav_rows = [
@@ -920,8 +1455,10 @@ fn build_ui(app: &adw::Application) {
         row_cheetah.clone(),
         row_renesas.clone(),
         row_flash.clone(),
+        row_agent.clone(),
         row_lab.clone(),
         row_logs.clone(),
+        row_settings.clone(),
     ];
 
     let window = adw::ApplicationWindow::builder()
@@ -942,6 +1479,7 @@ fn build_ui(app: &adw::Application) {
         }
     };
     sync_window_theme(&window, style_mgr.is_dark());
+    *win_theme_slot.borrow_mut() = Some(window.clone());
     let win_theme_weak = window.downgrade();
     style_mgr.connect_dark_notify(move |mgr| {
         if let Some(w) = win_theme_weak.upgrade() {
@@ -1074,9 +1612,15 @@ fn build_ui(app: &adw::Application) {
         toast_reset("Disconnect flap counters reset");
     });
 
+    type ConfigSyncFn = Rc<dyn Fn(&ProbeConfig)>;
     let tx_cfg = cmd_tx.clone();
+    let sync_views_slot: Rc<RefCell<Option<ConfigSyncFn>>> = Rc::new(RefCell::new(None));
+    let sv_cb = Rc::clone(&sync_views_slot);
     let on_config_changed: Rc<dyn Fn(ProbeConfig)> = Rc::new(move |cfg| {
-        let _ = tx_cfg.send(WorkerCommand::UpdateConfig(cfg));
+        if let Some(sync) = sv_cb.borrow().as_ref() {
+            sync(&cfg);
+        }
+        let _ = tx_cfg.send(WorkerCommand::UpdateConfig(Box::new(cfg)));
     });
 
     let jtag_page = TargetDetailPage::new(
@@ -1103,6 +1647,12 @@ fn build_ui(app: &adw::Application) {
 
     let mode_labels: Vec<&str> = FaultProfile::ALL.iter().map(|m| m.label()).collect();
     let mode_dropdown = gtk4::DropDown::from_strings(&mode_labels);
+    if let Some(pos) = FaultProfile::ALL
+        .iter()
+        .position(|&m| m == init_default_mode)
+    {
+        mode_dropdown.set_selected(pos as u32);
+    }
     mode_dropdown.set_tooltip_text(Some(
         "Select live hardware or simulated multi-board / fault profile",
     ));
@@ -1150,7 +1700,18 @@ fn build_ui(app: &adw::Application) {
         on_launch_fleet_demo,
         Rc::clone(&on_toast),
     );
-    let flash_page = FlashPage::new(&window, cmd_tx.clone(), Rc::clone(&on_toast));
+    let flash_page = FlashPage::new(
+        &window,
+        cmd_tx.clone(),
+        Rc::clone(&config_state),
+        Rc::clone(&on_toast),
+    );
+    let agent_page = AgentPage::new(
+        &window,
+        cmd_tx.clone(),
+        Rc::clone(&config_state),
+        Rc::clone(&on_toast),
+    );
     let lab_page = LabPage::new(
         cmd_tx.clone(),
         on_save_baseline,
@@ -1168,15 +1729,53 @@ fn build_ui(app: &adw::Application) {
         on_reset_flaps,
         Rc::clone(&on_toast),
     );
+    let sb_to_logs = sidebar_list.clone();
+    let rl_to_logs = row_logs.clone();
+    let on_open_logs_setup: Rc<dyn Fn()> = Rc::new(move || {
+        sb_to_logs.select_row(Some(&rl_to_logs));
+    });
+    let settings_page = SettingsPage::new(
+        &window,
+        cmd_tx.clone(),
+        Rc::clone(&config_state),
+        Rc::clone(&on_config_changed),
+        Rc::clone(&apply_theme),
+        on_open_logs_setup,
+        Rc::clone(&on_toast),
+    );
 
     stack.add_named(overview_page.widget(), Some("overview"));
     stack.add_named(jtag_page.widget(), Some("jtag"));
     stack.add_named(cheetah_page.widget(), Some("cheetah"));
     stack.add_named(renesas_page.widget(), Some("renesas"));
     stack.add_named(flash_page.widget(), Some("flash"));
+    stack.add_named(agent_page.widget(), Some("agent"));
     stack.add_named(lab_page.widget(), Some("lab"));
     stack.add_named(logs_page.widget(), Some("logs"));
+    stack.add_named(settings_page.widget(), Some("settings"));
     stack.set_visible_child_name("overview");
+
+    let sync_all_views: Rc<dyn Fn(&ProbeConfig)> = {
+        let j = jtag_page.clone();
+        let c = cheetah_page.clone();
+        let r = renesas_page.clone();
+        let f = flash_page.clone();
+        let a = agent_page.clone();
+        let l = logs_page.clone();
+        let s = settings_page.clone();
+        let th = Rc::clone(&apply_theme);
+        Rc::new(move |cfg: &ProbeConfig| {
+            th(cfg.theme_mode);
+            j.sync_from_config(cfg);
+            c.sync_from_config(cfg);
+            r.sync_from_config(cfg);
+            f.sync_from_config(cfg);
+            a.sync_from_config(cfg);
+            l.sync_from_config(cfg);
+            s.sync_from_config(cfg);
+        })
+    };
+    *sync_views_slot.borrow_mut() = Some(Rc::clone(&sync_all_views));
 
     // Current view breadcrumb in content header
     let page_crumb = gtk4::Label::builder()
@@ -1193,8 +1792,10 @@ fn build_ui(app: &adw::Application) {
     let r_ch = row_cheetah.clone();
     let r_rn = row_renesas.clone();
     let r_fl = row_flash.clone();
+    let r_ag = row_agent.clone();
     let r_lb = row_lab.clone();
     let r_lg = row_logs.clone();
+    let r_st = row_settings.clone();
     sidebar_list.connect_row_selected(move |_, row_opt| {
         if let Some(row) = row_opt {
             let (name, title) = if row == &r_ov {
@@ -1207,10 +1808,14 @@ fn build_ui(app: &adw::Application) {
                 ("renesas", "Renesas Board")
             } else if row == &r_fl {
                 ("flash", "Flash Programmer")
+            } else if row == &r_ag {
+                ("agent", "Agent Hub")
             } else if row == &r_lb {
                 ("lab", "Bench Lab")
             } else if row == &r_lg {
                 ("logs", "Logs & Setup")
+            } else if row == &r_st {
+                ("settings", "Settings")
             } else {
                 return;
             };
@@ -1238,6 +1843,7 @@ fn build_ui(app: &adw::Application) {
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
         .tooltip_text("Main Menu")
+        .valign(gtk4::Align::Center)
         .build();
 
     // Left-aligned brand lockup in sidebar header
@@ -1304,20 +1910,29 @@ fn build_ui(app: &adw::Application) {
         .child(&probe_content)
         .tooltip_text("Run active hardware probe (Ctrl+R)")
         .action_name("win.probe")
+        .valign(gtk4::Align::Center)
         .build();
     probe_btn.add_css_class("btn-probe");
 
-    let paused_state = Rc::new(std::cell::Cell::new(false));
+    let paused_state = Rc::new(std::cell::Cell::new(init_paused));
     let pause_btn = gtk4::ToggleButton::builder()
-        .icon_name("media-playback-pause-symbolic")
+        .icon_name(if init_paused {
+            "media-playback-start-symbolic"
+        } else {
+            "media-playback-pause-symbolic"
+        })
+        .active(init_paused)
         .tooltip_text("Pause / Resume polling (Ctrl+P)")
+        .valign(gtk4::Align::Center)
         .build();
 
     let export_btn = gtk4::Button::builder()
         .icon_name("document-save-symbolic")
         .tooltip_text("Export Markdown Report (Ctrl+E)")
         .action_name("win.export-md")
+        .valign(gtk4::Align::Center)
         .build();
+    export_btn.add_css_class("flat");
 
     let palette_content = adw::ButtonContent::builder()
         .icon_name("system-search-symbolic")
@@ -1327,6 +1942,7 @@ fn build_ui(app: &adw::Application) {
         .child(&palette_content)
         .tooltip_text("Quick Command Palette (Ctrl+K)")
         .action_name("win.palette")
+        .valign(gtk4::Align::Center)
         .build();
     palette_btn.add_css_class("cmd-chip");
 
@@ -1354,7 +1970,7 @@ fn build_ui(app: &adw::Application) {
     status_left.add_css_class("dim-label");
 
     let status_right = gtk4::Label::builder()
-        .label("Ctrl+K Palette  ·  Ctrl+R Probe  ·  Ctrl+P Pause  ·  Ctrl+1–7 Views")
+        .label("Ctrl+K Palette  ·  Ctrl+R Probe  ·  Ctrl+P Pause  ·  Ctrl+1–9 Views")
         .build();
     status_right.add_css_class("caption");
     status_right.add_css_class("dim-label");
@@ -1412,6 +2028,9 @@ fn build_ui(app: &adw::Application) {
         &mode_dropdown,
         &sidebar_list,
         &nav_rows,
+        Rc::clone(&config_state),
+        Rc::clone(&on_config_changed),
+        Rc::clone(&apply_theme),
         on_export_md,
         on_export_json,
         on_export_csv,
@@ -1423,16 +2042,33 @@ fn build_ui(app: &adw::Application) {
     let jtag_for_shots = jtag_page.clone();
     let cheetah_for_shots = cheetah_page.clone();
     let flash_for_shots = flash_page.clone();
+    let agent_for_shots = agent_page.clone();
+    let settings_for_shots = settings_page.clone();
     let nav_for_shots = nav_rows.clone();
     let sb_for_shots = sidebar_list.clone();
     let dd_for_shots = mode_dropdown.clone();
     let tx_for_shots = cmd_tx.clone();
     let win_for_shots = window.clone();
 
+    let agent_for_palette = agent_page.clone();
+    let act_copy_mcp = gio::SimpleAction::new("copy-mcp-config", None);
+    let toast_mcp = toast_overlay.clone();
+    act_copy_mcp.connect_activate(move |_, _| {
+        let _ = agent_for_palette.copy_config_to_clipboard();
+        toast_mcp.add_toast(adw::Toast::new("Copied MCP config snippet"));
+    });
+    window.add_action(&act_copy_mcp);
+
     glib::timeout_add_local(Duration::from_millis(120), move || {
         let mut newest: Option<BenchSnapshot> = None;
         let mut tool_outputs = Vec::new();
         let mut flash_results = Vec::new();
+        let mut agent_results = Vec::new();
+        let mut agent_rpcs = Vec::new();
+        let mut agent_tasks: Option<Vec<sigprobe_core::mcp::McpTaskSnapshot>> = None;
+        let mut http_status: Option<(bool, String, String)> = None;
+        let mut notices = Vec::new();
+        let mut synced_cfg: Option<ProbeConfig> = None;
         if let Ok(rx) = rx_cell.try_borrow() {
             while let Ok(evt) = rx.try_recv() {
                 match evt {
@@ -1444,8 +2080,37 @@ fn build_ui(app: &adw::Application) {
                         ok,
                     } => tool_outputs.push((target, heading, output, ok)),
                     WorkerEvent::FlashResult(res) => flash_results.push(*res),
+                    WorkerEvent::AgentToolResult {
+                        tool,
+                        ok,
+                        summary,
+                        payload_json,
+                    } => agent_results.push((tool, ok, summary, payload_json)),
+                    WorkerEvent::AgentRpcResult {
+                        channel,
+                        ok,
+                        summary,
+                        payload_json,
+                    } => agent_rpcs.push((channel, ok, summary, payload_json)),
+                    WorkerEvent::AgentTasksSnapshot(t) => agent_tasks = Some(t),
+                    WorkerEvent::McpHttpStatus {
+                        running,
+                        url,
+                        message,
+                    } => http_status = Some((running, url, message)),
+                    WorkerEvent::MaintenanceNotice(msg) => notices.push(msg),
+                    WorkerEvent::ConfigSynced(cfg) => synced_cfg = Some(*cfg),
                 }
             }
+        }
+
+        if let Some(cfg) = synced_cfg {
+            *config_state.borrow_mut() = cfg.clone();
+            sync_all_views(&cfg);
+        }
+
+        for msg in notices {
+            toast_overlay.add_toast(adw::Toast::new(&msg));
         }
 
         for (target, heading, output, ok) in tool_outputs {
@@ -1462,6 +2127,24 @@ fn build_ui(app: &adw::Application) {
             set_dot_style(&dot_flash, if fres.ok { "dot-ok" } else { "dot-err" });
         }
 
+        for (tool, ok, summary, payload_json) in agent_results {
+            agent_page.apply_tool_result(&tool, ok, &summary, &payload_json);
+            stat_agent.set_label(if ok { "OK" } else { "Err" });
+            set_dot_style(&dot_agent, if ok { "dot-ok" } else { "dot-warn" });
+        }
+
+        for (channel, ok, summary, payload_json) in agent_rpcs {
+            agent_page.apply_rpc_result(&channel, ok, &summary, &payload_json);
+        }
+
+        if let Some(tasks) = agent_tasks {
+            agent_page.update_tasks(&tasks);
+        }
+
+        if let Some((running, url, message)) = http_status {
+            agent_page.update_http_status(running, &url, &message);
+        }
+
         if let Some(snap) = newest {
             let jtags = snap.devices_of(TargetKind::Jtag);
             let cheetahs = snap.devices_of(TargetKind::Cheetah);
@@ -1472,8 +2155,10 @@ fn build_ui(app: &adw::Application) {
             cheetah_page.update_devices(&cheetahs);
             renesas_page.update_devices(&renesas);
             flash_page.update_snapshot(&snap);
+            agent_page.update_snapshot(&snap);
             lab_page.update(&snap);
             logs_page.update(&snap);
+            settings_page.update_snapshot(&snap);
 
             let connected = snap.connected_count();
             stat_overview.set_label(&format!("{connected}/{}", snap.devices.len()));
@@ -1552,6 +2237,8 @@ fn build_ui(app: &adw::Application) {
             jtag_for_shots,
             cheetah_for_shots,
             flash_for_shots,
+            agent_for_shots,
+            settings_for_shots,
             tx_for_shots,
         );
     }
@@ -1563,10 +2250,12 @@ fn schedule_screenshot_tour(
     window: adw::ApplicationWindow,
     mode_dropdown: gtk4::DropDown,
     sidebar_list: gtk4::ListBox,
-    nav_rows: [gtk4::ListBoxRow; 7],
+    nav_rows: [gtk4::ListBoxRow; 9],
     jtag_page: TargetDetailPage,
     cheetah_page: TargetDetailPage,
     flash_page: FlashPage,
+    agent_page: AgentPage,
+    settings_page: SettingsPage,
     cmd_tx: std::sync::mpsc::Sender<WorkerCommand>,
 ) {
     let _ = fs::create_dir_all(&out_dir);
@@ -1621,16 +2310,50 @@ fn schedule_screenshot_tour(
             13 => {
                 save_window_png(&window, &out_dir.join("07-flash-programmer.png"));
                 sidebar_list.select_row(Some(&nav_rows[5]));
-                let _ = cmd_tx.send(WorkerCommand::StartSoak(10));
+                agent_page.set_tab("setup");
+            }
+            14 => {
+                save_window_png(&window, &out_dir.join("11-agent-hub-setup.png"));
+                agent_page.trigger_demo_diagnose();
+            }
+            16 => {
+                save_window_png(&window, &out_dir.join("12-agent-hub-sandbox.png"));
+                agent_page.set_tab("resources");
             }
             17 => {
+                save_window_png(&window, &out_dir.join("13-agent-hub-resources.png"));
+                agent_page.trigger_demo_resource_read();
+            }
+            19 => {
+                agent_page.trigger_demo_discover();
+            }
+            20 => {
+                save_window_png(&window, &out_dir.join("14-agent-hub-protocol.png"));
+                agent_page.set_tab("activity");
+                agent_page.refresh_audit_log();
+            }
+            21 => {
+                save_window_png(&window, &out_dir.join("15-agent-hub-activity.png"));
+                sidebar_list.select_row(Some(&nav_rows[8]));
+                settings_page.set_category("retention");
+            }
+            22 => {
+                save_window_png(&window, &out_dir.join("16-settings.png"));
+                settings_page.set_category("backup");
+            }
+            24 => {
+                save_window_png(&window, &out_dir.join("17-settings-backup.png"));
+                sidebar_list.select_row(Some(&nav_rows[6]));
+                let _ = cmd_tx.send(WorkerCommand::StartSoak(10));
+            }
+            28 => {
                 let _ = cmd_tx.send(WorkerCommand::StopSoak);
                 save_window_png(&window, &out_dir.join("08-bench-lab-soak.png"));
                 sidebar_list.select_row(Some(&nav_rows[0]));
                 let dlg = open_command_palette(&window, &mode_dropdown);
                 *palette_dlg.borrow_mut() = Some(dlg);
             }
-            19 => {
+            30 => {
                 save_window_png(&window, &out_dir.join("09-command-palette.png"));
                 if let Some(d) = palette_dlg.borrow_mut().take() {
                     d.close();
@@ -1696,7 +2419,10 @@ fn register_window_actions(
     pause_btn: &gtk4::ToggleButton,
     mode_dropdown: &gtk4::DropDown,
     sidebar_list: &gtk4::ListBox,
-    nav_rows: &[gtk4::ListBoxRow; 7],
+    nav_rows: &[gtk4::ListBoxRow; 9],
+    config_state: Rc<RefCell<ProbeConfig>>,
+    on_config_changed: Rc<dyn Fn(ProbeConfig)>,
+    on_apply_theme: Rc<dyn Fn(ThemeMode)>,
     on_export_md: Rc<dyn Fn()>,
     on_export_json: Rc<dyn Fn()>,
     on_export_csv: Rc<dyn Fn()>,
@@ -1747,14 +2473,21 @@ fn register_window_actions(
         window.add_action(&act);
     }
 
-    for (name, scheme) in [
-        ("theme-system", adw::ColorScheme::Default),
-        ("theme-dark", adw::ColorScheme::ForceDark),
-        ("theme-light", adw::ColorScheme::ForceLight),
+    for (name, tm) in [
+        ("theme-system", ThemeMode::System),
+        ("theme-dark", ThemeMode::Dark),
+        ("theme-light", ThemeMode::Light),
     ] {
         let act = gio::SimpleAction::new(name, None);
+        let cs = Rc::clone(&config_state);
+        let cb = Rc::clone(&on_config_changed);
+        let th = Rc::clone(&on_apply_theme);
         act.connect_activate(move |_, _| {
-            adw::StyleManager::default().set_color_scheme(scheme);
+            let mut cfg = cs.borrow().clone();
+            cfg.theme_mode = tm;
+            *cs.borrow_mut() = cfg.clone();
+            th(tm);
+            cb(cfg);
         });
         window.add_action(&act);
     }
@@ -1848,14 +2581,29 @@ fn open_command_palette(
             PaletteAction::WinAction("win.nav-4"),
         ),
         (
-            "View: Bench Lab",
+            "View: Agent Hub (MCP & Sandbox)",
             "Ctrl+6",
             PaletteAction::WinAction("win.nav-5"),
         ),
         (
-            "View: Logs & Setup",
+            "View: Bench Lab",
             "Ctrl+7",
             PaletteAction::WinAction("win.nav-6"),
+        ),
+        (
+            "View: Logs & Setup",
+            "Ctrl+8",
+            PaletteAction::WinAction("win.nav-7"),
+        ),
+        (
+            "View: Settings",
+            "Ctrl+9",
+            PaletteAction::WinAction("win.nav-8"),
+        ),
+        (
+            "Copy MCP Client Config JSON",
+            "Agent",
+            PaletteAction::WinAction("win.copy-mcp-config"),
         ),
         (
             "Mode: Live Hardware",

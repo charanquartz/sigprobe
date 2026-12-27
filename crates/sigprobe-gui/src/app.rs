@@ -5,6 +5,10 @@ use sigprobe_core::flasher::{
     FlashJobConfig, FlashOpKind, FlashOpResult, VirtualFlashStore, execute_flash_operation,
 };
 use sigprobe_core::jtag::run_openocd_tcl_command;
+use sigprobe_core::mcp::{
+    McpServer, McpServerOptions, McpTaskSnapshot, prune_audit_log, resolve_audit_log_path,
+};
+use sigprobe_core::mcp_http::{McpHttpConfig, McpHttpHandle, spawn_mcp_http_server};
 use sigprobe_core::model::{
     BenchSnapshot, CheckSeverity, CustomUsbRule, FaultProfile, ProbeConfig, TargetKind,
 };
@@ -14,13 +18,14 @@ use sigprobe_core::renesas::{
 };
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 pub enum WorkerCommand {
     SetMode(FaultProfile),
-    UpdateConfig(ProbeConfig),
+    UpdateConfig(Box<ProbeConfig>),
     SetDeviceAlias {
         device_id: String,
         alias: Option<String>,
@@ -31,6 +36,7 @@ pub enum WorkerCommand {
     SetPaused(bool),
     ResetFlaps,
     ClearLogs,
+    PruneLogs,
     StartSoak(u32),
     StopSoak,
     RunOpenOcdCmd {
@@ -69,6 +75,22 @@ pub enum WorkerCommand {
         image_path: Option<PathBuf>,
         output_path: Option<PathBuf>,
     },
+    RunAgentTool {
+        name: String,
+        args_json: String,
+        allow_writes: bool,
+    },
+    RunAgentRpc {
+        channel: String,
+        request_json: String,
+        allow_writes: bool,
+    },
+    StartMcpHttp {
+        bind: String,
+        allow_writes: bool,
+    },
+    StopMcpHttp,
+    RefreshAgentTasks,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +103,26 @@ pub enum WorkerEvent {
         ok: bool,
     },
     FlashResult(Box<FlashOpResult>),
+    AgentToolResult {
+        tool: String,
+        ok: bool,
+        summary: String,
+        payload_json: String,
+    },
+    AgentRpcResult {
+        channel: String,
+        ok: bool,
+        summary: String,
+        payload_json: String,
+    },
+    AgentTasksSnapshot(Vec<McpTaskSnapshot>),
+    McpHttpStatus {
+        running: bool,
+        url: String,
+        message: String,
+    },
+    MaintenanceNotice(String),
+    ConfigSynced(Box<ProbeConfig>),
 }
 
 pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, ProbeConfig) {
@@ -92,9 +134,25 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
     thread::Builder::new()
         .name("sigprobe-hw-worker".into())
         .spawn(move || {
-            let mut monitor = BenchMonitor::with_config(FaultProfile::LiveHardware, cfg_for_thread);
+            let mut monitor =
+                BenchMonitor::with_config(cfg_for_thread.default_mode, cfg_for_thread.clone());
             let mut virtual_flash = VirtualFlashStore::default();
-            let mut paused = false;
+            let initial_audit_path = if cfg_for_thread.audit_log_enabled {
+                Some(resolve_audit_log_path(&cfg_for_thread))
+            } else {
+                None
+            };
+            let agent_server = Arc::new(Mutex::new(McpServer::new(
+                cfg_for_thread.default_mode,
+                monitor.config().clone(),
+                McpServerOptions {
+                    allow_writes: cfg_for_thread.mcp_allow_writes_default,
+                    audit_log_path: initial_audit_path,
+                    source: "sandbox".into(),
+                },
+            )));
+            let mut mcp_http: Option<McpHttpHandle> = None;
+            let mut paused = cfg_for_thread.start_paused;
             let mut usb_fp = usb_fingerprint();
 
             let mut last_snap = monitor.sample(false);
@@ -103,40 +161,62 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
 
             loop {
                 let poll_interval =
-                    Duration::from_millis(monitor.config().poll_interval_ms.clamp(400, 10_000));
+                    Duration::from_millis(monitor.config().poll_interval_ms.clamp(250, 10_000));
 
                 match cmd_rx.recv_timeout(Duration::from_millis(80)) {
                     Ok(WorkerCommand::SetMode(mode)) => {
                         monitor.set_mode(mode);
+                        if let Ok(mut s) = agent_server.lock() {
+                            s.set_mode(mode);
+                        }
                         last_snap = monitor.sample(true);
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         last_poll = Instant::now();
                     }
                     Ok(WorkerCommand::UpdateConfig(cfg)) => {
+                        let cfg = *cfg;
                         let _ = save_default_config(&cfg);
-                        monitor.set_config(cfg);
+                        monitor.set_config(cfg.clone());
+                        if let Ok(mut s) = agent_server.lock() {
+                            s.set_config(cfg);
+                        }
                         last_snap = monitor.sample(monitor.mode().is_simulated());
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         last_poll = Instant::now();
                     }
                     Ok(WorkerCommand::SetDeviceAlias { device_id, alias }) => {
                         monitor.set_device_alias(&device_id, alias);
-                        let _ = save_default_config(monitor.config());
+                        let cfg = monitor.config().clone();
+                        let _ = save_default_config(&cfg);
+                        if let Ok(mut s) = agent_server.lock() {
+                            s.set_config(cfg.clone());
+                        }
                         last_snap = monitor.sample(false);
+                        let _ = evt_tx.send(WorkerEvent::ConfigSynced(Box::new(cfg)));
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         last_poll = Instant::now();
                     }
                     Ok(WorkerCommand::AddCustomUsbRule(rule)) => {
                         monitor.add_custom_usb_rule(rule);
-                        let _ = save_default_config(monitor.config());
+                        let cfg = monitor.config().clone();
+                        let _ = save_default_config(&cfg);
+                        if let Ok(mut s) = agent_server.lock() {
+                            s.set_config(cfg.clone());
+                        }
                         last_snap = monitor.sample(false);
+                        let _ = evt_tx.send(WorkerEvent::ConfigSynced(Box::new(cfg)));
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         last_poll = Instant::now();
                     }
                     Ok(WorkerCommand::RemoveCustomUsbRule(idx)) => {
                         monitor.remove_custom_usb_rule(idx);
-                        let _ = save_default_config(monitor.config());
+                        let cfg = monitor.config().clone();
+                        let _ = save_default_config(&cfg);
+                        if let Ok(mut s) = agent_server.lock() {
+                            s.set_config(cfg.clone());
+                        }
                         last_snap = monitor.sample(false);
+                        let _ = evt_tx.send(WorkerEvent::ConfigSynced(Box::new(cfg)));
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         last_poll = Instant::now();
                     }
@@ -159,6 +239,22 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                         last_snap = monitor.sample(false);
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         last_poll = Instant::now();
+                    }
+                    Ok(WorkerCommand::PruneLogs) => {
+                        let s_removed = monitor.prune_logs();
+                        let cfg = monitor.config().clone();
+                        let ap = resolve_audit_log_path(&cfg);
+                        let a_removed = prune_audit_log(
+                            &ap,
+                            cfg.audit_log_max_events,
+                            cfg.audit_log_max_age_days,
+                        )
+                        .unwrap_or(0);
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
+                        let _ = evt_tx.send(WorkerEvent::MaintenanceNotice(format!(
+                            "Pruned {s_removed} session log(s) and {a_removed} audit event(s)"
+                        )));
                     }
                     Ok(WorkerCommand::StartSoak(cycles)) => {
                         monitor.start_soak(cycles);
@@ -459,6 +555,220 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                         let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
                         let _ = evt_tx.send(WorkerEvent::FlashResult(Box::new(result)));
                     }
+                    Ok(WorkerCommand::RunAgentTool {
+                        name,
+                        args_json,
+                        allow_writes,
+                    }) => {
+                        let (ok, payload_json, summary, tasks) = match agent_server.lock() {
+                            Ok(mut srv) => {
+                                srv.set_mode(monitor.mode());
+                                srv.set_config(monitor.config().clone());
+                                srv.set_allow_writes(allow_writes);
+                                let (ok, pretty, sum) = match serde_json::from_str::<
+                                    serde_json::Value,
+                                >(
+                                    if args_json.trim().is_empty() {
+                                        "{}"
+                                    } else {
+                                        &args_json
+                                    },
+                                ) {
+                                    Ok(val) => {
+                                        let (ok, payload, summary) = srv.call_tool(&name, &val);
+                                        let pretty = serde_json::to_string_pretty(&payload)
+                                            .unwrap_or_else(|_| summary.clone());
+                                        (ok, pretty, summary)
+                                    }
+                                    Err(e) => (
+                                        false,
+                                        format!(
+                                            "{{\n  \"error\": \"Invalid JSON arguments: {e}\"\n}}"
+                                        ),
+                                        format!("Invalid JSON args: {e}"),
+                                    ),
+                                };
+                                (ok, pretty, sum, srv.list_tasks())
+                            }
+                            Err(_) => (
+                                false,
+                                "{\"error\":\"MCP server lock poisoned\"}".into(),
+                                "Server lock poisoned".into(),
+                                Vec::new(),
+                            ),
+                        };
+                        monitor.push_log(
+                            if ok {
+                                CheckSeverity::Info
+                            } else {
+                                CheckSeverity::Warn
+                            },
+                            None,
+                            None,
+                            format!("Agent tool `{name}`: {summary}"),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
+                        let _ = evt_tx.send(WorkerEvent::AgentTasksSnapshot(tasks));
+                        let _ = evt_tx.send(WorkerEvent::AgentToolResult {
+                            tool: name,
+                            ok,
+                            summary,
+                            payload_json,
+                        });
+                    }
+                    Ok(WorkerCommand::RunAgentRpc {
+                        channel,
+                        request_json,
+                        allow_writes,
+                    }) => {
+                        let (ok, payload_json, summary, tasks) = match agent_server.lock() {
+                            Ok(mut srv) => {
+                                srv.set_mode(monitor.mode());
+                                srv.set_config(monitor.config().clone());
+                                srv.set_allow_writes(allow_writes);
+                                let (resp_opt, notes) =
+                                    srv.handle_json_rpc_with_notifications(&request_json);
+                                let tasks = srv.list_tasks();
+                                match resp_opt {
+                                    Some(raw) => {
+                                        let parsed =
+                                            serde_json::from_str::<serde_json::Value>(&raw)
+                                                .unwrap_or_else(
+                                                    |_| serde_json::json!({ "raw": raw }),
+                                                );
+                                        let has_err = parsed.get("error").is_some();
+                                        let is_err = parsed
+                                            .get("result")
+                                            .and_then(|r| r.get("isError"))
+                                            .and_then(serde_json::Value::as_bool)
+                                            .unwrap_or(false);
+                                        let ok = !has_err && !is_err;
+                                        let out_val = if notes.is_empty() {
+                                            parsed
+                                        } else {
+                                            serde_json::json!({
+                                                "notifications": notes,
+                                                "response": parsed
+                                            })
+                                        };
+                                        let pretty =
+                                            serde_json::to_string_pretty(&out_val).unwrap_or(raw);
+                                        let sum = if has_err {
+                                            let code = out_val
+                                                .get("error")
+                                                .or_else(|| {
+                                                    out_val
+                                                        .get("response")
+                                                        .and_then(|r| r.get("error"))
+                                                })
+                                                .and_then(|e| e.get("code"))
+                                                .and_then(serde_json::Value::as_i64)
+                                                .unwrap_or(0);
+                                            format!("JSON-RPC error {code}")
+                                        } else if notes.is_empty() {
+                                            "JSON-RPC 200 OK".into()
+                                        } else {
+                                            format!("JSON-RPC OK ({} notification(s))", notes.len())
+                                        };
+                                        (ok, pretty, sum, tasks)
+                                    }
+                                    None => (
+                                        true,
+                                        "{\"notification\": \"processed (no reply frame)\"}".into(),
+                                        "Notification delivered".into(),
+                                        tasks,
+                                    ),
+                                }
+                            }
+                            Err(_) => (
+                                false,
+                                "{\"error\":\"MCP server lock poisoned\"}".into(),
+                                "Server lock poisoned".into(),
+                                Vec::new(),
+                            ),
+                        };
+                        let _ = evt_tx.send(WorkerEvent::AgentTasksSnapshot(tasks));
+                        let _ = evt_tx.send(WorkerEvent::AgentRpcResult {
+                            channel,
+                            ok,
+                            summary,
+                            payload_json,
+                        });
+                    }
+                    Ok(WorkerCommand::StartMcpHttp { bind, allow_writes }) => {
+                        if let Some(mut old) = mcp_http.take() {
+                            old.stop();
+                        }
+                        if let Ok(mut s) = agent_server.lock() {
+                            s.set_mode(monitor.mode());
+                            s.set_config(monitor.config().clone());
+                            s.set_allow_writes(allow_writes);
+                        }
+                        match spawn_mcp_http_server(
+                            Arc::clone(&agent_server),
+                            McpHttpConfig {
+                                bind: bind.clone(),
+                                allowed_origins: monitor.config().mcp_http_allowed_origins.clone(),
+                                auth_token: monitor
+                                    .config()
+                                    .mcp_http_auth_token
+                                    .clone()
+                                    .filter(|s| !s.trim().is_empty()),
+                            },
+                        ) {
+                            Ok(handle) => {
+                                let url = handle.endpoint_url();
+                                monitor.push_log(
+                                    CheckSeverity::Pass,
+                                    None,
+                                    None,
+                                    format!("MCP Streamable HTTP listening at {url}"),
+                                );
+                                mcp_http = Some(handle);
+                                last_snap.logs = monitor.logs().to_vec();
+                                let _ =
+                                    evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
+                                let _ = evt_tx.send(WorkerEvent::McpHttpStatus {
+                                    running: true,
+                                    url: url.clone(),
+                                    message: format!("Listening at {url}"),
+                                });
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(WorkerEvent::McpHttpStatus {
+                                    running: false,
+                                    url: format!("http://{bind}/mcp"),
+                                    message: format!("Bind failed: {e}"),
+                                });
+                            }
+                        }
+                    }
+                    Ok(WorkerCommand::StopMcpHttp) => {
+                        if let Some(mut h) = mcp_http.take() {
+                            h.stop();
+                        }
+                        monitor.push_log(
+                            CheckSeverity::Info,
+                            None,
+                            None,
+                            "MCP Streamable HTTP server stopped".into(),
+                        );
+                        last_snap.logs = monitor.logs().to_vec();
+                        let _ = evt_tx.send(WorkerEvent::Snapshot(Box::new(last_snap.clone())));
+                        let _ = evt_tx.send(WorkerEvent::McpHttpStatus {
+                            running: false,
+                            url: String::new(),
+                            message: "Stopped".into(),
+                        });
+                    }
+                    Ok(WorkerCommand::RefreshAgentTasks) => {
+                        let tasks = agent_server
+                            .lock()
+                            .map(|s| s.list_tasks())
+                            .unwrap_or_default();
+                        let _ = evt_tx.send(WorkerEvent::AgentTasksSnapshot(tasks));
+                    }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         let effective_interval = if monitor.soak_running() {
                             poll_interval.min(Duration::from_millis(600))
@@ -467,13 +777,26 @@ pub fn spawn_bench_worker() -> (Sender<WorkerCommand>, Receiver<WorkerEvent>, Pr
                         };
                         // Hotplug: resample as soon as the USB device list changes
                         // instead of waiting for the next poll tick.
-                        let fp = usb_fingerprint();
-                        let hotplug = fp != usb_fp && !monitor.mode().is_simulated();
-                        usb_fp = fp;
+                        let hotplug = if monitor.config().usb_hotplug_enabled
+                            && !monitor.mode().is_simulated()
+                        {
+                            let fp = usb_fingerprint();
+                            let changed = fp != usb_fp;
+                            usb_fp = fp;
+                            changed
+                        } else {
+                            false
+                        };
                         if (!paused || monitor.soak_running())
                             && (hotplug || last_poll.elapsed() >= effective_interval)
                         {
                             last_snap = monitor.sample(monitor.soak_running());
+                            if mcp_http.is_some()
+                                && let Ok(srv) = agent_server.lock()
+                            {
+                                let _ =
+                                    evt_tx.send(WorkerEvent::AgentTasksSnapshot(srv.list_tasks()));
+                            }
                             if evt_tx
                                 .send(WorkerEvent::Snapshot(Box::new(last_snap.clone())))
                                 .is_err()
