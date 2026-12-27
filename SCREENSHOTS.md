@@ -1,4 +1,4 @@
-# SigProbe Screenshots (`v0.2.0`)
+# SigProbe Screenshots (`v0.3.0`)
 
 Visual tour of the **SigProbe** native Linux hardware diagnostics workbench (**Rust + GTK4 + Libadwaita**) rendered in the Precision Instrument Graphite theme.
 
@@ -14,6 +14,12 @@ Visual tour of the **SigProbe** native Linux hardware diagnostics workbench (**R
 - [Total Phase Cheetah SPI Timing & Packet Decoder](#total-phase-cheetah-spi-timing--packet-decoder)
 - [Renesas Board SCIF UART Counters & Modem LEDs](#renesas-board-scif-uart-counters--modem-leds)
 - [Renesas JTAG Flash Programmer & Sector Map](#renesas-jtag-flash-programmer--sector-map)
+- [AI Agent Hub — Setup (stdio & Streamable HTTP)](#ai-agent-hub--setup-stdio--streamable-http)
+- [AI Agent Hub — Tools & Schema Sandbox](#ai-agent-hub--tools--schema-sandbox)
+- [AI Agent Hub — Resources, Templates & Prompts](#ai-agent-hub--resources-templates--prompts)
+- [AI Agent Hub — Tasks & MCP 2026-07-28 Protocol Tester](#ai-agent-hub--tasks--mcp-2026-07-28-protocol-tester)
+- [AI Agent Hub — Activity Log](#ai-agent-hub--activity-log)
+- [Settings & Log Retention (`Ctrl+9`)](#settings--log-retention-ctrl9)
 - [Bench Lab Soak Runner & Golden Baseline Diff](#bench-lab-soak-runner--golden-baseline-diff)
 - [Quick Command Palette (`Ctrl+K`)](#quick-command-palette-ctrlk)
 
@@ -80,6 +86,56 @@ Renesas family preset selector (`RA`, `RX`, `R-Car`, `RZ/G2`, `RH850`, `RL78`), 
 Motorola S-Record / Intel HEX / BIN / ELF image parser with CRC-32 & SHA-256 digests, 32-sector visual Flash Bank Sector Map, 5-stage pipeline stepper (`PARSE → ERASE → PROGRAM → VERIFY CRC → RESET`), live throughput metrics, and colorized verification logs.
 
 ![Renesas JTAG Flash Programmer & Sector Map](docs/screenshots/07-flash-programmer.png)
+
+---
+
+## AI Agent Hub — Setup (stdio & Streamable HTTP)
+
+Dedicated **Agent Hub (`Ctrl+6`)** workspace for configuring AI coding agents (**Antigravity / Gemini**, **Claude Code / Desktop**, **Codex CLI TOML**, **Cursor**, **Generic MCP**) over **stdio** or **Streamable HTTP (`POST /mcp`)**, with an embedded localhost HTTP server toggle, read-only / armed write policy controls, environment readiness checks, and copy-ready CLI commands.
+
+![AI Agent Hub — Setup](docs/screenshots/11-agent-hub-setup.png)
+
+---
+
+## AI Agent Hub — Tools & Schema Sandbox
+
+Interactive explorer for all **34 MCP tools** with category filtering, `RO` / `CFG` / `WRITE` / `TASK` badges, JSON arguments editor, `Schema` (`inputSchema` + `outputSchema`) inspection, one-click `Diagnose`, live structured JSON-RPC output, and shared JSONL audit stream logging.
+
+![AI Agent Hub — Tools & Sandbox](docs/screenshots/12-agent-hub-sandbox.png)
+
+---
+
+## AI Agent Hub — Resources, Templates & Prompts
+
+Browse and execute all **5 static resources**, **4 dynamic RFC-6570 resource templates** (`sigprobe://device/{kind}/{slot}`, `.../checks`, `flash/preset/{family}`, `audit/recent/{limit}`), **5 guided prompts**, and `completion/complete` argument lookup.
+
+![AI Agent Hub — Resources & Prompts](docs/screenshots/13-agent-hub-resources.png)
+
+---
+
+## AI Agent Hub — Tasks & MCP 2026-07-28 Protocol Tester
+
+Live JSON-RPC tester for `server/discover`, `resources/templates/list`, async `sigprobe_soak` tasks, and `-32022` version-mismatch checks alongside the `io.modelcontextprotocol/tasks` panel (`Approve` / `Cancel` / `Refresh`).
+
+![AI Agent Hub — Tasks & Protocol](docs/screenshots/14-agent-hub-protocol.png)
+
+---
+
+## AI Agent Hub — Activity Log
+
+Live searchable and filterable tail of the shared JSONL audit stream (`~/.local/state/sigprobe/agent-events.jsonl`) across external MCP stdio clients, Streamable HTTP agents, and the in-app sandbox, with `SANDBOX` / `MCP` / `HTTP` source pills and `PASS` / `DENIED` / `ERR` status badges.
+
+![AI Agent Hub — Activity Log](docs/screenshots/15-agent-hub-activity.png)
+
+---
+
+## Settings & Log Retention (`Ctrl+9`)
+
+Unified 6-category Settings view (`General`, `Logs & Retention`, `Hardware Probes`, `Flasher Safety`, `MCP & Agents`, `Backup & Reset`) with a live `Auto-saved` status pill, symbolic category icons, session/audit log count & age limits, one-click pruning, OpenOCD timeout bounds, MCP Streamable HTTP security settings, and a dedicated Danger Zone card for **Reset Defaults**.
+
+![Settings & Log Retention](docs/screenshots/16-settings.png)
+
+![Settings — Backup & Reset](docs/screenshots/17-settings-backup.png)
 
 ---
 

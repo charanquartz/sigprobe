@@ -138,6 +138,56 @@ impl CustomUsbRule {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+    System,
+}
+
+impl ThemeMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Dark (Graphite)",
+            Self::Light => "Light",
+            Self::System => "Follow System",
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_session_log_max_entries() -> usize {
+    300
+}
+fn default_audit_log_max_events() -> usize {
+    2_000
+}
+fn default_audit_log_max_age_days() -> u32 {
+    30
+}
+fn default_flash_timeout_min_secs() -> u64 {
+    60
+}
+fn default_flash_timeout_max_secs() -> u64 {
+    1_800
+}
+fn default_flash_history_limit() -> usize {
+    5
+}
+fn default_mcp_http_bind() -> String {
+    "127.0.0.1:8787".into()
+}
+fn default_mcp_task_ttl_mins() -> u64 {
+    60
+}
+fn default_mcp_max_tasks() -> usize {
+    64
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProbeConfig {
     pub jtag_transport: JtagTransport,
@@ -158,6 +208,58 @@ pub struct ProbeConfig {
     pub device_aliases: HashMap<String, String>,
     #[serde(default)]
     pub custom_usb_rules: Vec<CustomUsbRule>,
+    // --- Appearance & Startup ---
+    #[serde(default)]
+    pub theme_mode: ThemeMode,
+    #[serde(default)]
+    pub default_mode: FaultProfile,
+    #[serde(default)]
+    pub start_paused: bool,
+    #[serde(default = "default_true")]
+    pub show_toasts: bool,
+    #[serde(default = "default_true")]
+    pub usb_hotplug_enabled: bool,
+    // --- Logs & Retention ---
+    #[serde(default = "default_session_log_max_entries")]
+    pub session_log_max_entries: usize,
+    #[serde(default)]
+    pub session_log_max_age_secs: u64,
+    #[serde(default = "default_true")]
+    pub audit_log_enabled: bool,
+    #[serde(default = "default_audit_log_max_events")]
+    pub audit_log_max_events: usize,
+    #[serde(default = "default_audit_log_max_age_days")]
+    pub audit_log_max_age_days: u32,
+    #[serde(default)]
+    pub audit_log_path: Option<String>,
+    // --- Flasher Safety & Defaults ---
+    #[serde(default = "default_true")]
+    pub flash_confirm_live: bool,
+    #[serde(default = "default_true")]
+    pub flash_erase_before_write: bool,
+    #[serde(default = "default_true")]
+    pub flash_verify_after_write: bool,
+    #[serde(default = "default_true")]
+    pub flash_reset_after_flash: bool,
+    #[serde(default = "default_flash_timeout_min_secs")]
+    pub flash_timeout_min_secs: u64,
+    #[serde(default = "default_flash_timeout_max_secs")]
+    pub flash_timeout_max_secs: u64,
+    #[serde(default = "default_flash_history_limit")]
+    pub flash_history_limit: usize,
+    // --- AI Agent & MCP 2026-07-28 ---
+    #[serde(default)]
+    pub mcp_allow_writes_default: bool,
+    #[serde(default = "default_mcp_http_bind")]
+    pub mcp_http_bind: String,
+    #[serde(default)]
+    pub mcp_http_allowed_origins: Vec<String>,
+    #[serde(default)]
+    pub mcp_http_auth_token: Option<String>,
+    #[serde(default = "default_mcp_task_ttl_mins")]
+    pub mcp_task_ttl_mins: u64,
+    #[serde(default = "default_mcp_max_tasks")]
+    pub mcp_max_tasks: usize,
 }
 
 impl Default for ProbeConfig {
@@ -179,6 +281,30 @@ impl Default for ProbeConfig {
             poll_interval_ms: 1_500,
             device_aliases: HashMap::new(),
             custom_usb_rules: Vec::new(),
+            theme_mode: ThemeMode::Dark,
+            default_mode: FaultProfile::LiveHardware,
+            start_paused: false,
+            show_toasts: true,
+            usb_hotplug_enabled: true,
+            session_log_max_entries: default_session_log_max_entries(),
+            session_log_max_age_secs: 0,
+            audit_log_enabled: true,
+            audit_log_max_events: default_audit_log_max_events(),
+            audit_log_max_age_days: default_audit_log_max_age_days(),
+            audit_log_path: None,
+            flash_confirm_live: true,
+            flash_erase_before_write: true,
+            flash_verify_after_write: true,
+            flash_reset_after_flash: true,
+            flash_timeout_min_secs: default_flash_timeout_min_secs(),
+            flash_timeout_max_secs: default_flash_timeout_max_secs(),
+            flash_history_limit: default_flash_history_limit(),
+            mcp_allow_writes_default: false,
+            mcp_http_bind: default_mcp_http_bind(),
+            mcp_http_allowed_origins: Vec::new(),
+            mcp_http_auth_token: None,
+            mcp_task_ttl_mins: default_mcp_task_ttl_mins(),
+            mcp_max_tasks: default_mcp_max_tasks(),
         }
     }
 }

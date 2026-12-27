@@ -3,6 +3,8 @@ pub mod cheetah;
 pub mod config;
 pub mod flasher;
 pub mod jtag;
+pub mod mcp;
+pub mod mcp_http;
 pub mod model;
 pub mod renesas;
 pub mod report;
@@ -117,6 +119,7 @@ impl BenchMonitor {
                 ),
             );
             self.config = config;
+            self.prune_logs();
         }
     }
 
@@ -240,6 +243,21 @@ impl BenchMonitor {
         &self.logs
     }
 
+    pub fn prune_logs(&mut self) -> usize {
+        let before = self.logs.len();
+        let max_age_secs = self.config.session_log_max_age_secs;
+        if max_age_secs > 0 {
+            let cutoff = Utc::now() - chrono::Duration::seconds(max_age_secs as i64);
+            self.logs.retain(|e| e.timestamp >= cutoff);
+        }
+        let max_entries = self.config.session_log_max_entries.clamp(25, 10_000);
+        if self.logs.len() > max_entries {
+            let excess = self.logs.len() - max_entries;
+            self.logs.drain(0..excess);
+        }
+        before.saturating_sub(self.logs.len())
+    }
+
     pub fn push_log(
         &mut self,
         level: CheckSeverity,
@@ -254,10 +272,7 @@ impl BenchMonitor {
             device_id,
             message,
         });
-        if self.logs.len() > 300 {
-            let excess = self.logs.len() - 300;
-            self.logs.drain(0..excess);
-        }
+        self.prune_logs();
     }
 
     fn update_connection_tracker(

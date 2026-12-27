@@ -14,7 +14,7 @@ use sigprobe_core::flasher::{
     diff_firmware_files, generate_sample_srec, inspect_firmware_file, parse_byte_length,
     parse_u64_addr,
 };
-use sigprobe_core::model::{BenchSnapshot, TargetKind};
+use sigprobe_core::model::{BenchSnapshot, ProbeConfig, TargetKind};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fs;
@@ -59,6 +59,10 @@ pub struct FlashPage {
     metric_tgt_crc: gtk4::Label,
     metric_matched: gtk4::Label,
     metric_speed: gtk4::Label,
+    config_state: Rc<RefCell<ProbeConfig>>,
+    sw_erase: gtk4::Switch,
+    sw_verify: gtk4::Switch,
+    sw_reset: gtk4::Switch,
     inspector_stack: gtk4::Stack,
     log_view: gtk4::TextView,
     log_buffer: gtk4::TextBuffer,
@@ -74,8 +78,10 @@ impl FlashPage {
     pub fn new(
         window: &adw::ApplicationWindow,
         cmd_tx: Sender<WorkerCommand>,
+        config_state: Rc<RefCell<ProbeConfig>>,
         on_toast: Rc<dyn Fn(&str)>,
     ) -> Self {
+        let init_cfg = config_state.borrow().clone();
         let selected_slot = Rc::new(Cell::new(0usize));
         let last_probes_fp = Rc::new(RefCell::new(String::new()));
         let selected_file: Rc<RefCell<Option<PathBuf>>> = Rc::new(RefCell::new(None));
@@ -86,14 +92,19 @@ impl FlashPage {
         let last_bank_len = Rc::new(Cell::new(65_536u64));
         let full_hex_text = Rc::new(RefCell::new(String::new()));
 
-        let outer = gtk4::Box::builder()
+        let outer = gtk4::Paned::builder()
             .orientation(gtk4::Orientation::Horizontal)
-            .spacing(16)
+            .position(416)
+            .resize_start_child(false)
+            .resize_end_child(true)
+            .shrink_start_child(false)
+            .shrink_end_child(false)
             .margin_top(12)
             .margin_bottom(14)
             .margin_start(18)
             .margin_end(18)
             .build();
+        outer.add_css_class("sigprobe-split");
 
         // =====================================================================
         // LEFT INSPECTOR: Compact Stacked Fields (ZERO dropdown clipping!)
@@ -101,7 +112,8 @@ impl FlashPage {
         let left_col = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .spacing(8)
-            .width_request(396)
+            .margin_end(10)
+            .width_request(340)
             .build();
 
         // --- Panel 1: Target & Memory Map ---
@@ -244,21 +256,24 @@ impl FlashPage {
 
         let browse_btn = gtk4::Button::builder()
             .label("Browse…")
+            .valign(gtk4::Align::Center)
             .tooltip_text("Select .mot, .srec, .hex, .bin, .elf, or .uf2 firmware image")
             .build();
-        browse_btn.add_css_class("cmd-chip");
+        browse_btn.add_css_class("btn-compact");
 
         let sample_btn = gtk4::Button::builder()
             .label("Sample .mot")
+            .valign(gtk4::Align::Center)
             .tooltip_text("Generate a valid 4 KiB Renesas Motorola S-Record (.mot) sample in /tmp")
             .build();
-        sample_btn.add_css_class("cmd-chip");
+        sample_btn.add_css_class("btn-compact");
 
         let reinspect_btn = gtk4::Button::builder()
             .label("Re-inspect")
+            .valign(gtk4::Align::Center)
             .tooltip_text("Re-parse image and verify file checksums")
             .build();
-        reinspect_btn.add_css_class("cmd-chip");
+        reinspect_btn.add_css_class("btn-compact");
 
         // Compact golden Hash Gate popover (zero extra vertical space in left column)
         let hash_pop_box = gtk4::Box::builder()
@@ -296,21 +311,32 @@ impl FlashPage {
         let hash_gate_btn = gtk4::MenuButton::builder()
             .label("Hash Gate")
             .popover(&hash_pop)
+            .valign(gtk4::Align::Center)
             .tooltip_text("Refuse Write/Verify unless image matches expected CRC-32 or SHA-256")
             .build();
-        hash_gate_btn.add_css_class("cmd-chip");
+        hash_gate_btn.add_css_class("btn-compact");
 
         let hg_ref1 = hash_gate_btn.clone();
         let sha_ref1 = expect_sha_entry.clone();
         expect_crc_entry.connect_changed(move |e| {
             let active = !e.text().trim().is_empty() || !sha_ref1.text().trim().is_empty();
             hg_ref1.set_label(if active { "Hash Set" } else { "Hash Gate" });
+            if active {
+                hg_ref1.add_css_class("btn-hash-active");
+            } else {
+                hg_ref1.remove_css_class("btn-hash-active");
+            }
         });
         let hg_ref2 = hash_gate_btn.clone();
         let crc_ref2 = expect_crc_entry.clone();
         expect_sha_entry.connect_changed(move |e| {
             let active = !e.text().trim().is_empty() || !crc_ref2.text().trim().is_empty();
             hg_ref2.set_label(if active { "Hash Set" } else { "Hash Gate" });
+            if active {
+                hg_ref2.add_css_class("btn-hash-active");
+            } else {
+                hg_ref2.remove_css_class("btn-hash-active");
+            }
         });
         let crc_clr = expect_crc_entry.clone();
         let sha_clr = expect_sha_entry.clone();
@@ -372,9 +398,18 @@ impl FlashPage {
             None::<&gtk4::Widget>,
         ));
 
-        let (r_erase, sw_erase) = make_compact_switch("Erase sectors before write", true);
-        let (r_verify, sw_verify) = make_compact_switch("Verify CRC-32 & bytes after write", true);
-        let (r_reset, sw_reset) = make_compact_switch("Reset & run target after flash", true);
+        let (r_erase, sw_erase) = make_compact_switch(
+            "Erase sectors before write",
+            init_cfg.flash_erase_before_write,
+        );
+        let (r_verify, sw_verify) = make_compact_switch(
+            "Verify CRC-32 & bytes after write",
+            init_cfg.flash_verify_after_write,
+        );
+        let (r_reset, sw_reset) = make_compact_switch(
+            "Reset & run target after flash",
+            init_cfg.flash_reset_after_flash,
+        );
 
         opts_panel.append(&r_erase);
         opts_panel.append(&r_verify);
@@ -430,11 +465,15 @@ impl FlashPage {
             .icon_name("document-send-symbolic")
             .label("Flash & Verify")
             .build();
-        let write_btn = gtk4::Button::builder().child(&write_content).build();
+        let write_btn = gtk4::Button::builder()
+            .child(&write_content)
+            .valign(gtk4::Align::Center)
+            .build();
         write_btn.add_css_class("suggested-action");
 
         let linked_ops = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Horizontal)
+            .valign(gtk4::Align::Center)
             .build();
         linked_ops.add_css_class("linked");
         let verify_btn = gtk4::Button::builder().label("Verify").build();
@@ -480,6 +519,7 @@ impl FlashPage {
         let erase_menu_btn = gtk4::MenuButton::builder()
             .child(&erase_content)
             .popover(&erase_popover)
+            .valign(gtk4::Align::Center)
             .tooltip_text("Erase address range or full flash bank")
             .build();
         erase_menu_btn.add_css_class("btn-erase-caution");
@@ -506,7 +546,8 @@ impl FlashPage {
             )
             .xalign(0.0)
             .hexpand(true)
-            .wrap(true)
+            .width_chars(12)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         status_title_lbl.add_css_class("heading");
         let status_badge = make_badge("READY", "badge-neutral");
@@ -695,12 +736,13 @@ impl FlashPage {
         inspector_frame.append(&inspector_hdr);
         inspector_frame.append(&inspector_stack);
 
+        right_col.set_margin_start(10);
         right_col.append(&action_bar);
         right_col.append(&status_card);
         right_col.append(&inspector_frame);
 
-        outer.append(&left_col);
-        outer.append(&right_col);
+        outer.set_start_child(Some(&left_col));
+        outer.set_end_child(Some(&right_col));
 
         let clamp = adw::Clamp::builder()
             .maximum_size(1600)
@@ -750,6 +792,10 @@ impl FlashPage {
             metric_tgt_crc,
             metric_matched,
             metric_speed,
+            config_state: Rc::clone(&config_state),
+            sw_erase: sw_erase.clone(),
+            sw_verify: sw_verify.clone(),
+            sw_reset: sw_reset.clone(),
             inspector_stack,
             log_view,
             log_buffer,
@@ -852,11 +898,12 @@ impl FlashPage {
         let dispatch_op: Rc<dyn Fn(FlashOpKind, bool, Option<PathBuf>)> = {
             let raw = Rc::clone(&dispatch_raw);
             let live = Rc::clone(&live_mode);
+            let cfg_c = Rc::clone(&config_state);
             let win = window.clone();
             let bj = Rc::clone(&build_job);
             Rc::new(move |op, full_erase, out_path| {
                 let destructive = matches!(op, FlashOpKind::Erase | FlashOpKind::Write);
-                if !destructive || !live.get() {
+                if !destructive || !live.get() || !cfg_c.borrow().flash_confirm_live {
                     raw(op, full_erase, out_path);
                     return;
                 }
@@ -1056,6 +1103,12 @@ impl FlashPage {
         &self.root
     }
 
+    pub fn sync_from_config(&self, cfg: &ProbeConfig) {
+        self.sw_erase.set_active(cfg.flash_erase_before_write);
+        self.sw_verify.set_active(cfg.flash_verify_after_write);
+        self.sw_reset.set_active(cfg.flash_reset_after_flash);
+    }
+
     pub fn trigger_demo_sample(&self) {
         self.sample_btn.emit_clicked();
     }
@@ -1216,7 +1269,7 @@ impl FlashPage {
         }
 
         self.metric_speed.set_label(&if res.throughput_kbps > 0.0 {
-            format!("{:.1} KB/s ({} ms)", res.throughput_kbps, res.duration_ms)
+            format!("{:.0} KB/s · {}ms", res.throughput_kbps, res.duration_ms)
         } else {
             format!("{} ms", res.duration_ms)
         });
@@ -1278,10 +1331,11 @@ impl FlashPage {
         self.log_view.scroll_to_mark(&mark, 0.0, false, 0.0, 1.0);
         self.log_buffer.delete_mark(&mark);
 
-        // Record non-inspect flash operations in the Recent Operations history (max 5)
+        // Record non-inspect flash operations in the Recent Operations history
         if res.op != FlashOpKind::Inspect {
+            let max_hist = self.config_state.borrow().flash_history_limit.clamp(5, 50);
             let mut hist = self.recent_history.borrow_mut();
-            if hist.len() >= 5 {
+            while hist.len() >= max_hist {
                 hist.pop_back();
             }
             hist.push_front(FlashHistoryEntry {

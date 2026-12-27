@@ -82,4 +82,32 @@ mod tests {
         let missing = PathBuf::from("/nonexistent/sigprobe/config.json");
         assert_eq!(load_config_from(&missing), ProbeConfig::default());
     }
+
+    #[test]
+    fn legacy_config_without_new_settings_deserializes_with_defaults() {
+        let legacy = r#"{
+            "jtag_transport": "swd",
+            "jtag_tck_khz": 2000,
+            "jtag_header": "arm20_pin",
+            "jtag_custom_cfg": null,
+            "jtag_target_cfg": null,
+            "cheetah_max_khz": 10000,
+            "cheetah_spi_mode": 0,
+            "cheetah_bit_order": "msb_first",
+            "cheetah_ss_line": 0,
+            "cheetah_target_power": false,
+            "cheetah_lib_path": null,
+            "renesas_family": "r_car_gen34",
+            "renesas_baud": 115200,
+            "poll_interval_ms": 1500
+        }"#;
+        let parsed: ProbeConfig = serde_json::from_str(legacy).expect("parse legacy config");
+        assert_eq!(parsed.session_log_max_entries, 300);
+        assert_eq!(parsed.audit_log_max_events, 2_000);
+        assert_eq!(parsed.audit_log_max_age_days, 30);
+        assert!(parsed.flash_confirm_live);
+        assert!(parsed.usb_hotplug_enabled);
+        assert_eq!(parsed.mcp_http_bind, "127.0.0.1:8787");
+        assert_eq!(parsed.mcp_task_ttl_mins, 60);
+    }
 }

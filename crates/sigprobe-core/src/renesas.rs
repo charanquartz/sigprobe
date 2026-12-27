@@ -28,7 +28,7 @@ struct SerialIcounterStruct {
     reserved: [libc::c_int; 9],
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AutoBaudCandidate {
     pub baud: u32,
     pub score_pct: u8,
