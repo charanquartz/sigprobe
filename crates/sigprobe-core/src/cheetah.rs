@@ -440,12 +440,16 @@ pub fn decode_spi_flash_info(bytes: [u8; 3], sr1: Option<u8>, sr2: Option<u8>) -
     let vendor = match bytes[0] {
         0xef => "Winbond",
         0xc2 => "Macronix",
-        0x20 => "Micron / ST",
+        0x20 => "Micron / Numonyx / ST",
         0x01 => "Infineon / Spansion",
         0xc8 => "GigaDevice",
         0x9d => "ISSI",
         0x1f => "Renesas / Adesto",
         0xbf => "Microchip / SST",
+        0x85 => "Puya Semiconductor",
+        0x1c => "EON Silicon Solution",
+        0x0b => "XTX Technology",
+        0xba => "Zbit Semiconductor",
         _ => "Unknown SPI Flash",
     };
 

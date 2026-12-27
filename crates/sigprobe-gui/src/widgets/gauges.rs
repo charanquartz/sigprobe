@@ -87,7 +87,7 @@ pub struct FleetVisualDeck {
 impl FleetVisualDeck {
     pub fn new() -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(152)
+            .content_height(162)
             .hexpand(true)
             .build();
         let data = Rc::new(RefCell::new(FleetVisualData::default()));
@@ -160,8 +160,8 @@ fn draw_fleet_deck(cr: &cairo::Context, w: f64, h: f64, d: &FleetVisualData) {
     draw_kicker(cr, 14.0, 20.0, "FLEET HEALTH", &pal);
 
     let cx = left_w * 0.5;
-    let cy = h * 0.61;
-    let r = 39.0;
+    let cy = h * 0.60;
+    let r = 46.0;
     let start_a = 0.78 * std::f64::consts::PI;
     let end_a = 2.22 * std::f64::consts::PI;
     let sweep_total = end_a - start_a;
@@ -229,10 +229,10 @@ fn draw_fleet_deck(cr: &cairo::Context, w: f64, h: f64, d: &FleetVisualData) {
     }
 
     let conn_s = format!("{}/{} ONLINE", d.connected, d.total);
-    cr.set_font_size(9.0);
+    cr.set_font_size(11.0);
     cr.set_source_rgba(arc_col.0, arc_col.1, arc_col.2, 0.95);
     if let Ok(ext) = cr.text_extents(&conn_s) {
-        cr.move_to(cx - ext.width() * 0.5, cy + 20.0);
+        cr.move_to(cx - ext.width() * 0.5, cy + 21.0);
         let _ = cr.show_text(&conn_s);
     }
 
@@ -301,79 +301,93 @@ fn draw_fleet_deck(cr: &cairo::Context, w: f64, h: f64, d: &FleetVisualData) {
         cr.move_to(lx + 12.0, leg_y);
         let _ = cr.show_text(&count.to_string());
 
-        cr.set_font_size(9.0);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
-        cr.move_to(lx + 12.0, leg_y + 13.0);
+        cr.move_to(lx + 12.0, leg_y + 15.0);
         let _ = cr.show_text(label);
     }
 
     // Bottom horizontal divider + Poll Latency & Disconnect Flaps visual meter
     cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, 0.85);
     cr.set_line_width(1.0);
-    cr.move_to(bx, 100.5);
-    cr.line_to(bx + bw, 100.5);
+    cr.move_to(bx, 104.5);
+    cr.line_to(bx + bw, 104.5);
     let _ = cr.stroke();
 
     // Poll Latency meter bar
+    cr.select_font_face(
+        "sans-serif",
+        cairo::FontSlant::Normal,
+        cairo::FontWeight::Bold,
+    );
+    cr.set_font_size(11.0);
+    cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
+    cr.move_to(bx, 123.0);
+    let _ = cr.show_text("SCAN TIME");
+
+    let poll_s = format!("{} ms", d.poll_ms);
     cr.select_font_face(
         "monospace",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(9.0);
-    cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
-    cr.move_to(bx, 117.0);
-    let _ = cr.show_text("POLL LATENCY");
-
-    let poll_s = format!("{} ms", d.poll_ms);
-    cr.set_font_size(11.5);
+    cr.set_font_size(12.0);
     cr.set_source_rgb(0.345, 0.651, 1.0);
     if let Ok(ext) = cr.text_extents(&poll_s) {
-        cr.move_to(bx + bw * 0.56 - ext.width(), 117.0);
+        cr.move_to(bx + bw * 0.56 - ext.width(), 123.0);
         let _ = cr.show_text(&poll_s);
     }
 
     let lat_bar_w = bw * 0.56;
     let lat_frac = (d.poll_ms as f64 / 40.0).clamp(0.10, 1.0);
     cr.set_source_rgba(pal.track.0, pal.track.1, pal.track.2, pal.track.3);
-    rounded_rect(cr, bx, 125.0, lat_bar_w, 7.0, 3.5);
+    rounded_rect(cr, bx, 132.0, lat_bar_w, 7.0, 3.5);
     let _ = cr.fill();
     cr.set_source_rgb(0.345, 0.651, 1.0);
-    rounded_rect(cr, bx, 125.0, (lat_bar_w * lat_frac).max(16.0), 7.0, 3.5);
+    rounded_rect(cr, bx, 132.0, (lat_bar_w * lat_frac).max(16.0), 7.0, 3.5);
     let _ = cr.fill();
 
-    // Flaps summary on right half
+    // Flaps summary on right half (calm neutral when 0; red only on actual flaps)
     let fx = bx + bw * 0.64;
-    cr.set_font_size(9.0);
+    cr.select_font_face(
+        "sans-serif",
+        cairo::FontSlant::Normal,
+        cairo::FontWeight::Bold,
+    );
+    cr.set_font_size(11.0);
     cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, pal.muted.3);
-    cr.move_to(fx, 117.0);
+    cr.move_to(fx, 123.0);
     let _ = cr.show_text("USB FLAPS");
-    let flap_col = if d.flaps == 0 {
-        (0.247, 0.725, 0.314)
-    } else {
-        (0.973, 0.3176, 0.286)
-    };
+    cr.select_font_face(
+        "monospace",
+        cairo::FontSlant::Normal,
+        cairo::FontWeight::Bold,
+    );
     cr.set_font_size(13.0);
-    cr.set_source_rgb(flap_col.0, flap_col.1, flap_col.2);
-    cr.move_to(fx, 134.0);
+    if d.flaps == 0 {
+        cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, 0.78);
+    } else {
+        cr.set_source_rgb(0.973, 0.3176, 0.286);
+    }
+    cr.move_to(fx, 142.0);
     let _ = cr.show_text(&format!("{} events", d.flaps));
 
     // --- Panel 3: Live Channel Signal Bar Matrix ---
     let rx = mx + mid_w + gap;
     draw_panel_box(cr, rx, 0.0, right_w, h, &pal);
-    draw_kicker(cr, rx + 14.0, 20.0, "CHANNEL SIGNAL COMPARISON", &pal);
+    draw_kicker(cr, rx + 14.0, 21.0, "CHANNEL SIGNAL COMPARISON", &pal);
 
     let cx0 = rx + 14.0;
     let cw = right_w - 28.0;
     let count = d.channels.len().max(1);
-    let row_h = ((h - 38.0) / count as f64).clamp(16.0, 32.0);
-    let label_w = (cw * 0.34).clamp(100.0, 152.0);
+    let row_h = ((h - 40.0) / count as f64).clamp(18.0, 32.0);
+    let label_w = (cw * 0.38).clamp(112.0, 172.0);
     let pct_w = 56.0;
     let bar_x = cx0 + label_w;
     let bar_w = (cw - label_w - pct_w).max(40.0);
 
     for (idx, (name, kind, sig, v_mv, present)) in d.channels.iter().enumerate() {
-        let ry = 31.0 + (idx as f64) * row_h;
+        let ry = 33.0 + (idx as f64) * row_h;
         let mid_y = ry + row_h * 0.5;
         let col = match kind {
             TargetKind::Jtag => (0.220, 0.741, 0.973),
@@ -387,23 +401,23 @@ fn draw_fleet_deck(cr: &cairo::Context, w: f64, h: f64, d: &FleetVisualData) {
         cr.arc(cx0 + 3.5, mid_y, 2.8, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
 
-        // Channel label (clipped cleanly to label_w)
+        // Channel label in clean sans-serif (clipped cleanly to label_w)
         cr.save().ok();
         cr.rectangle(cx0 + 10.0, ry, label_w - 14.0, row_h);
         cr.clip();
         cr.select_font_face(
-            "monospace",
+            "sans-serif",
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(10.0);
+        cr.set_font_size(11.5);
         cr.set_source_rgba(
             pal.fg.0,
             pal.fg.1,
             pal.fg.2,
-            if *present { 0.92 } else { 0.45 },
+            if *present { 0.94 } else { 0.48 },
         );
-        cr.move_to(cx0 + 11.0, mid_y + 3.5);
+        cr.move_to(cx0 + 11.0, mid_y + 4.0);
         let _ = cr.show_text(name);
         cr.restore().ok();
 
@@ -447,7 +461,7 @@ fn draw_fleet_deck(cr: &cairo::Context, w: f64, h: f64, d: &FleetVisualData) {
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(if *present { 10.0 } else { 9.0 });
+        cr.set_font_size(11.0);
         if *present {
             cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, 0.92);
         } else {
@@ -455,7 +469,7 @@ fn draw_fleet_deck(cr: &cairo::Context, w: f64, h: f64, d: &FleetVisualData) {
         }
         let _ = v_mv;
         if let Ok(ext) = cr.text_extents(&txt) {
-            cr.move_to(rx + right_w - 14.0 - ext.width(), mid_y + 3.5);
+            cr.move_to(rx + right_w - 14.0 - ext.width(), mid_y + 4.0);
             let _ = cr.show_text(&txt);
         }
     }
@@ -473,12 +487,12 @@ fn draw_panel_box(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, pal: &Gau
 
 fn draw_kicker(cr: &cairo::Context, x: f64, y: f64, text: &str, pal: &GaugePalette) {
     cr.select_font_face(
-        "monospace",
+        "sans-serif",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(9.5);
-    cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.90);
+    cr.set_font_size(11.0);
+    cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
     cr.move_to(x, y);
     let _ = cr.show_text(text);
 }
@@ -496,7 +510,7 @@ pub struct VoltageRailMeter {
 impl VoltageRailMeter {
     pub fn new() -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(46)
+            .content_height(54)
             .hexpand(true)
             .build();
         let state = Rc::new(RefCell::new((None, 3300)));
@@ -536,8 +550,8 @@ fn draw_voltage_rail_meter(
 
     let pad_l = 14.0;
     let pad_r = 14.0;
-    let title_w = 136.0;
-    let readout_w = 132.0;
+    let title_w = 158.0;
+    let readout_w = 138.0;
     let bar_x = pad_l + title_w;
     let bar_w = (w - pad_l - pad_r - title_w - readout_w).max(120.0);
     let bar_y = 14.0;
@@ -551,9 +565,9 @@ fn draw_voltage_rail_meter(
         cairo::FontSlant::Normal,
         cairo::FontWeight::Normal,
     );
-    cr.set_font_size(9.0);
+    cr.set_font_size(11.0);
     cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.85);
-    cr.move_to(pad_l, 36.0);
+    cr.move_to(pad_l, 40.0);
     let _ = cr.show_text(&format!("NOM {:.2}V ±5%", f64::from(nominal_mv) / 1000.0));
 
     // Scale track
@@ -580,7 +594,7 @@ fn draw_voltage_rail_meter(
     let _ = cr.stroke();
 
     // Scale ticks (0V, 1.8V, 3.3V, 5.0V)
-    cr.set_font_size(8.5);
+    cr.set_font_size(11.0);
     for (mv, lbl) in [
         (0.0, "0V"),
         (1800.0, "1.8V"),
@@ -592,8 +606,8 @@ fn draw_voltage_rail_meter(
         cr.move_to(tx, bar_y + bar_h + 1.0);
         cr.line_to(tx, bar_y + bar_h + 4.0);
         let _ = cr.stroke();
-        cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.80);
-        cr.move_to((tx - 9.0).max(bar_x), bar_y + bar_h + 13.0);
+        cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.82);
+        cr.move_to((tx - 11.0).max(bar_x), bar_y + bar_h + 16.0);
         let _ = cr.show_text(lbl);
     }
 
@@ -641,10 +655,10 @@ fn draw_voltage_rail_meter(
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(11.0);
+    cr.set_font_size(11.5);
     cr.set_source_rgb(status_col.0, status_col.1, status_col.2);
     if let Ok(ext) = cr.text_extents(&status_txt) {
-        cr.move_to(w - pad_r - ext.width(), 27.0);
+        cr.move_to(w - pad_r - ext.width(), 30.0);
         let _ = cr.show_text(&status_txt);
     }
 }
@@ -662,7 +676,7 @@ pub struct TapChainDiagram {
 impl TapChainDiagram {
     pub fn new() -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(76)
+            .content_height(84)
             .hexpand(true)
             .build();
         let taps: Rc<RefCell<Vec<JtagTapDevice>>> = Rc::new(RefCell::new(Vec::new()));
@@ -698,10 +712,10 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
 
     // TDI & TDO endpoint pills
     draw_endpoint_tag(cr, pad, mid_y, "TDI", (0.220, 0.741, 0.973));
-    draw_endpoint_tag(cr, w - pad - 34.0, mid_y, "TDO", (0.247, 0.725, 0.314));
+    draw_endpoint_tag(cr, w - pad - 38.0, mid_y, "TDO", (0.247, 0.725, 0.314));
 
-    let chain_x0 = pad + 38.0;
-    let chain_x1 = w - pad - 38.0;
+    let chain_x0 = pad + 42.0;
+    let chain_x1 = w - pad - 42.0;
 
     if taps.is_empty() {
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.40);
@@ -714,11 +728,11 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
 
         let msg = "OPEN SCAN CHAIN — NO TAPS DETECTED";
         cr.select_font_face(
-            "monospace",
+            "sans-serif",
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.78);
         if let Ok(ext) = cr.text_extents(msg) {
             let rx = (w - ext.width()) * 0.5;
@@ -726,7 +740,7 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
             cr.rectangle(rx - 6.0, mid_y - 9.0, ext.width() + 12.0, 18.0);
             let _ = cr.fill();
             cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.78);
-            cr.move_to(rx, mid_y + 3.5);
+            cr.move_to(rx, mid_y + 4.0);
             let _ = cr.show_text(msg);
         }
         return;
@@ -734,8 +748,8 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
 
     let n = taps.len().min(4);
     let span = (chain_x1 - chain_x0).max(80.0);
-    let arrow_gap = 22.0;
-    let box_w = ((span - arrow_gap * (n as f64 + 1.0)) / n as f64).clamp(110.0, 210.0);
+    let arrow_gap = 20.0;
+    let box_w = ((span - arrow_gap * (n as f64 + 1.0)) / n as f64).clamp(118.0, 224.0);
     let total_used = box_w * n as f64 + arrow_gap * (n as f64 + 1.0);
     let start_x = chain_x0 + ((span - total_used) * 0.5).max(0.0);
 
@@ -744,8 +758,8 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
 
     for (i, tap) in taps.iter().take(n).enumerate() {
         let bx = start_x + arrow_gap + (i as f64) * (box_w + arrow_gap);
-        let by = 12.0;
-        let bh = h - 24.0;
+        let by = 10.0;
+        let bh = h - 20.0;
         let ok = tap.status == "Valid TAP";
         let col = if ok {
             (0.247, 0.725, 0.314)
@@ -770,14 +784,14 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgb(col.0, col.1, col.2);
-        cr.move_to(bx + 8.0, by + 16.0);
+        cr.move_to(bx + 9.0, by + 17.0);
         let _ = cr.show_text(&format!("TAP#{} · IR {}", tap.index, tap.ir_length));
 
-        cr.set_font_size(10.0);
+        cr.set_font_size(11.5);
         cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, 0.95);
-        cr.move_to(bx + 8.0, by + 31.0);
+        cr.move_to(bx + 9.0, by + 35.0);
         let _ = cr.show_text(&format!("0x{:08X}", tap.idcode));
 
         cr.select_font_face(
@@ -785,9 +799,9 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(8.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.90);
-        cr.move_to(bx + 8.0, by + 44.0);
+        cr.move_to(bx + 9.0, by + 52.0);
         let _ = cr.show_text(&tap.manufacturer);
         cr.restore().ok();
 
@@ -802,20 +816,20 @@ fn draw_tap_chain(cr: &cairo::Context, w: f64, h: f64, taps: &[JtagTapDevice]) {
 
 fn draw_endpoint_tag(cr: &cairo::Context, x: f64, mid_y: f64, text: &str, col: (f64, f64, f64)) {
     cr.set_source_rgba(col.0, col.1, col.2, 0.16);
-    rounded_rect(cr, x, mid_y - 10.0, 34.0, 20.0, 5.0);
+    rounded_rect(cr, x, mid_y - 11.0, 38.0, 22.0, 5.0);
     let _ = cr.fill();
     cr.set_source_rgba(col.0, col.1, col.2, 0.65);
     cr.set_line_width(1.0);
-    rounded_rect(cr, x + 0.5, mid_y - 9.5, 33.0, 19.0, 5.0);
+    rounded_rect(cr, x + 0.5, mid_y - 10.5, 37.0, 21.0, 5.0);
     let _ = cr.stroke();
     cr.select_font_face(
         "monospace",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(9.5);
+    cr.set_font_size(11.0);
     cr.set_source_rgb(col.0, col.1, col.2);
-    cr.move_to(x + 7.5, mid_y + 3.5);
+    cr.move_to(x + 8.0, mid_y + 4.0);
     let _ = cr.show_text(text);
 }
 
@@ -881,12 +895,12 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
     let Some(u) = uart else {
         // Standby front-panel view: dimmed 6-LED modem bank + clear status text
         cr.select_font_face(
-            "monospace",
+            "sans-serif",
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(10.0);
-        cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.72);
+        cr.set_font_size(11.0);
+        cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.78);
         let msg = "STANDBY — NO ACTIVE SCIF UART BRIDGE";
         if let Ok(ext) = cr.text_extents(msg) {
             cr.move_to(((w - ext.width()) * 0.5).max(16.0), 78.0);
@@ -897,10 +911,10 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(10.5);
+        cr.set_font_size(11.0);
         let sub = "Connect a Renesas SCIF USB-UART bridge or select a Simulator profile.";
         if let Ok(ext) = cr.text_extents(sub) {
-            cr.move_to(((w - ext.width()) * 0.5).max(16.0), 98.0);
+            cr.move_to(((w - ext.width()) * 0.5).max(16.0), 99.0);
             let _ = cr.show_text(sub);
         }
 
@@ -919,16 +933,16 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.0);
+        cr.set_font_size(11.0);
         for (i, name) in names.iter().enumerate() {
             let lx = pad_l + step * (i as f64 + 0.5);
             cr.new_path();
             cr.set_source_rgba(pal.track.0, pal.track.1, pal.track.2, 0.85);
             cr.arc(lx, led_y + 4.0, 5.0, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();
-            cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.55);
+            cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.58);
             if let Ok(ext) = cr.text_extents(name) {
-                cr.move_to(lx - ext.width() * 0.5, led_y + 24.0);
+                cr.move_to(lx - ext.width() * 0.5, led_y + 25.0);
                 let _ = cr.show_text(name);
             }
         }
@@ -942,10 +956,10 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(10.0);
+    cr.set_font_size(11.0);
     cr.set_source_rgb(0.655, 0.545, 0.980);
     if let Ok(ext) = cr.text_extents(&hud) {
-        cr.move_to((w - 16.0 - ext.width()).max(210.0), 20.0);
+        cr.move_to((w - 16.0 - ext.width()).max(230.0), 21.0);
         let _ = cr.show_text(&hud);
     }
 
@@ -953,8 +967,8 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
     let pad_l = 16.0;
     let pad_r = 16.0;
     let plot_w = (w - pad_l - pad_r).max(80.0);
-    let bar_top = 44.0;
-    let bar_h = 74.0;
+    let bar_top = 46.0;
+    let bar_h = 70.0;
 
     let metrics: [(&str, u32, (f64, f64, f64)); 4] = [
         ("FRAMING", u.framing_errors, (0.973, 0.3176, 0.286)),
@@ -964,7 +978,7 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
     ];
     let max_val = metrics.iter().map(|m| m.1).max().unwrap_or(0).max(5) as f64;
     let slot_w = plot_w / 4.0;
-    let bw = (slot_w * 0.44).clamp(26.0, 52.0);
+    let bw = (slot_w * 0.28).clamp(18.0, 34.0);
 
     // Baseline
     cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, 0.85);
@@ -979,35 +993,42 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
         let frac = if *val == 0 {
             0.0
         } else {
-            (f64::from(*val) / max_val).clamp(0.14, 1.0)
+            (f64::from(*val) / max_val).clamp(0.16, 1.0)
         };
         let bh = (bar_h * frac).max(3.0);
         let by = bar_top + bar_h - bh;
 
-        let active_col = if *val == 0 {
-            (0.247, 0.725, 0.314)
-        } else {
-            *col
-        };
+        // Calm neutral tick when 0 errors; reserve bright color for actual faults
+        let active_col = if *val == 0 { (0.38, 0.44, 0.53) } else { *col };
 
-        cr.set_source_rgba(active_col.0, active_col.1, active_col.2, 0.24);
-        rounded_rect(cr, bx, by, bw, bh, 4.0);
+        cr.set_source_rgba(active_col.0, active_col.1, active_col.2, 0.26);
+        rounded_rect(cr, bx, by, bw, bh, 3.5);
         let _ = cr.fill();
         cr.set_source_rgb(active_col.0, active_col.1, active_col.2);
         cr.rectangle(bx + 1.0, by, (bw - 2.0).max(2.0), 2.5);
         let _ = cr.fill();
 
         let val_s = val.to_string();
-        cr.set_font_size(10.5);
+        cr.select_font_face(
+            "monospace",
+            cairo::FontSlant::Normal,
+            cairo::FontWeight::Bold,
+        );
+        cr.set_font_size(11.5);
+        if *val == 0 {
+            cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, 0.75);
+        } else {
+            cr.set_source_rgb(active_col.0, active_col.1, active_col.2);
+        }
         if let Ok(ext) = cr.text_extents(&val_s) {
-            cr.move_to(cx - ext.width() * 0.5, by - 5.0);
+            cr.move_to(cx - ext.width() * 0.5, by - 6.0);
             let _ = cr.show_text(&val_s);
         }
 
-        cr.set_font_size(8.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.88);
         if let Ok(ext) = cr.text_extents(label) {
-            cr.move_to(cx - ext.width() * 0.5, bar_top + bar_h + 14.0);
+            cr.move_to(cx - ext.width() * 0.5, bar_top + bar_h + 15.0);
             let _ = cr.show_text(label);
         }
     }
@@ -1046,10 +1067,10 @@ fn draw_uart_health(cr: &cairo::Context, w: f64, h: f64, uart: Option<&UartTelem
         cr.arc(lx, led_y + 4.0, 5.0, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
 
-        cr.set_font_size(9.0);
-        cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, if *on { 0.95 } else { 0.52 });
+        cr.set_font_size(11.0);
+        cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, if *on { 0.95 } else { 0.55 });
         if let Ok(ext) = cr.text_extents(name) {
-            cr.move_to(lx - ext.width() * 0.5, led_y + 24.0);
+            cr.move_to(lx - ext.width() * 0.5, led_y + 25.0);
             let _ = cr.show_text(name);
         }
     }
@@ -1068,7 +1089,7 @@ pub struct SoakStatsChart {
 impl SoakStatsChart {
     pub fn new() -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(176)
+            .content_height(184)
             .hexpand(true)
             .build();
         let stats: Rc<RefCell<Vec<DeviceSoakStats>>> = Rc::new(RefCell::new(Vec::new()));
@@ -1116,17 +1137,17 @@ fn draw_soak_chart(cr: &cairo::Context, w: f64, h: f64, stats: &[DeviceSoakStats
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(8.5);
+        cr.set_font_size(11.0);
         for (frac, lbl) in [(0.0, "0%"), (0.5, "50%"), (0.75, "75% GATE"), (1.0, "100%")] {
             let gx = (pad_x + gw * frac).round() + 0.5;
             cr.set_source_rgba(pal.border.0, pal.border.1, pal.border.2, 0.45);
             cr.set_dash(&[3.0, 4.0], 0.0);
             cr.move_to(gx, 32.0);
-            cr.line_to(gx, h - 22.0);
+            cr.line_to(gx, h - 24.0);
             let _ = cr.stroke();
             cr.set_dash(&[], 0.0);
-            cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.60);
-            let tx = if frac > 0.9 { gx - 24.0 } else { gx - 8.0 };
+            cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.65);
+            let tx = if frac > 0.9 { gx - 30.0 } else { gx - 10.0 };
             cr.move_to(tx.max(pad_x), h - 8.0);
             let _ = cr.show_text(lbl);
         }
@@ -1136,7 +1157,7 @@ fn draw_soak_chart(cr: &cairo::Context, w: f64, h: f64, stats: &[DeviceSoakStats
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(11.0);
+        cr.set_font_size(11.5);
         cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
         let msg = "Start a soak test to plot per-channel stability bands & p95 latency.";
         if let Ok(ext) = cr.text_extents(msg) {
@@ -1154,9 +1175,9 @@ fn draw_soak_chart(cr: &cairo::Context, w: f64, h: f64, stats: &[DeviceSoakStats
     let pad_l = 14.0;
     let pad_r = 14.0;
     let rows = stats.len().min(6);
-    let row_h = ((h - 36.0) / rows as f64).clamp(20.0, 26.0);
-    let label_w = 136.0;
-    let lat_w = 72.0;
+    let row_h = ((h - 38.0) / rows as f64).clamp(21.0, 27.0);
+    let label_w = 148.0;
+    let lat_w = 74.0;
     let bar_x = pad_l + label_w;
     let bar_w = (w - pad_l - pad_r - label_w - lat_w).max(80.0);
 
@@ -1170,20 +1191,20 @@ fn draw_soak_chart(cr: &cairo::Context, w: f64, h: f64, stats: &[DeviceSoakStats
     cr.set_dash(&[], 0.0);
 
     for (i, d) in stats.iter().take(rows).enumerate() {
-        let ry = 32.0 + (i as f64) * row_h;
+        let ry = 33.0 + (i as f64) * row_h;
         let cy = ry + row_h * 0.5;
 
         cr.save().ok();
         cr.rectangle(pad_l, ry, label_w - 8.0, row_h);
         cr.clip();
         cr.select_font_face(
-            "monospace",
+            "sans-serif",
             cairo::FontSlant::Normal,
             cairo::FontWeight::Normal,
         );
-        cr.set_font_size(10.0);
-        cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, 0.92);
-        cr.move_to(pad_l, cy + 3.5);
+        cr.set_font_size(11.5);
+        cr.set_source_rgba(pal.fg.0, pal.fg.1, pal.fg.2, 0.94);
+        cr.move_to(pad_l, cy + 4.0);
         let _ = cr.show_text(&d.label);
         cr.restore().ok();
 
@@ -1229,10 +1250,10 @@ fn draw_soak_chart(cr: &cairo::Context, w: f64, h: f64, stats: &[DeviceSoakStats
             cairo::FontSlant::Normal,
             cairo::FontWeight::Bold,
         );
-        cr.set_font_size(9.5);
+        cr.set_font_size(11.0);
         cr.set_source_rgb(0.345, 0.651, 1.0);
         if let Ok(ext) = cr.text_extents(&lat_s) {
-            cr.move_to(w - pad_r - ext.width(), cy + 3.5);
+            cr.move_to(w - pad_r - ext.width(), cy + 4.0);
             let _ = cr.show_text(&lat_s);
         }
     }

@@ -46,7 +46,7 @@ pub struct FlashMemoryMap {
 impl FlashMemoryMap {
     pub fn new() -> Self {
         let area = gtk4::DrawingArea::builder()
-            .content_height(98)
+            .content_height(108)
             .hexpand(true)
             .build();
         let state = Rc::new(RefCell::new(FlashMapState::default()));
@@ -163,13 +163,13 @@ fn draw_flash_map(cr: &cairo::Context, w: f64, h: f64, st: &FlashMapState) {
 
     // Header row: Sector Map title + footprint summary
     cr.select_font_face(
-        "monospace",
+        "sans-serif",
         cairo::FontSlant::Normal,
         cairo::FontWeight::Bold,
     );
-    cr.set_font_size(9.0);
-    cr.set_source_rgba(muted.0, muted.1, muted.2, 0.90);
-    cr.move_to(pad, 17.0);
+    cr.set_font_size(11.0);
+    cr.set_source_rgba(muted.0, muted.1, muted.2, 0.92);
+    cr.move_to(pad, 19.0);
     let _ = cr.show_text(&format!(
         "FLASH BANK SECTOR MAP · 0x{:08X} – 0x{:08X}",
         st.base_addr,
@@ -182,9 +182,15 @@ fn draw_flash_map(cr: &cairo::Context, w: f64, h: f64, st: &FlashMapState) {
     } else {
         format!("0 / {} B (BLANK)", st.bank_len)
     };
-    cr.set_source_rgba(fg.0, fg.1, fg.2, 0.90);
+    cr.select_font_face(
+        "monospace",
+        cairo::FontSlant::Normal,
+        cairo::FontWeight::Bold,
+    );
+    cr.set_font_size(11.0);
+    cr.set_source_rgba(fg.0, fg.1, fg.2, 0.92);
     if let Ok(ext) = cr.text_extents(&usage) {
-        cr.move_to((w - pad - ext.width()).max(pad + 220.0), 17.0);
+        cr.move_to((w - pad - ext.width()).max(pad + 260.0), 19.0);
         let _ = cr.show_text(&usage);
     }
 
@@ -206,7 +212,7 @@ fn draw_flash_map(cr: &cairo::Context, w: f64, h: f64, st: &FlashMapState) {
         SectorState::Fault => (0.973, 0.3176, 0.286),
     };
 
-    let sy = 25.0;
+    let sy = 29.0;
     let sh = 24.0;
     for i in 0..sectors {
         let sx = pad + (i as f64) * (cell_w + gap);
@@ -229,11 +235,11 @@ fn draw_flash_map(cr: &cairo::Context, w: f64, h: f64, st: &FlashMapState) {
         (1, "1. PARSE"),
         (2, "2. ERASE"),
         (3, "3. PROGRAM"),
-        (4, "4. VERIFY CRC"),
+        (4, "4. VERIFY"),
         (5, "5. RESET"),
     ];
-    let py = 62.0;
-    let ph = 22.0;
+    let py = 66.0;
+    let ph = 26.0;
     let step_gap = 8.0;
     let pill_w = (inner_w - step_gap * 4.0) / 5.0;
 
@@ -267,10 +273,15 @@ fn draw_flash_map(cr: &cairo::Context, w: f64, h: f64, st: &FlashMapState) {
         rounded_rect(cr, px + 0.5, py + 0.5, pill_w - 1.0, ph - 1.0, 5.0);
         let _ = cr.stroke();
 
-        cr.set_font_size(8.5);
+        cr.select_font_face(
+            "monospace",
+            cairo::FontSlant::Normal,
+            cairo::FontWeight::Bold,
+        );
+        cr.set_font_size(11.0);
         cr.set_source_rgba(text_rgba.0, text_rgba.1, text_rgba.2, text_rgba.3);
         if let Ok(ext) = cr.text_extents(lbl) {
-            cr.move_to(px + (pill_w - ext.width()) * 0.5, py + 14.5);
+            cr.move_to(px + (pill_w - ext.width()) * 0.5, py + 17.0);
             let _ = cr.show_text(lbl);
         }
     }

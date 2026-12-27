@@ -20,6 +20,7 @@ pub enum FirmwareFormat {
     IntelHex,
     MotorolaSrec,
     Elf,
+    Uf2,
 }
 
 impl FirmwareFormat {
@@ -29,12 +30,13 @@ impl FirmwareFormat {
             Self::IntelHex => "INTEL HEX",
             Self::MotorolaSrec => "MOTOROLA S-REC",
             Self::Elf => "ELF EXECUTABLE",
+            Self::Uf2 => "UF2 BOOTLOADER",
         }
     }
 
     pub fn openocd_format(self) -> &'static str {
         match self {
-            Self::RawBinary => "bin",
+            Self::RawBinary | Self::Uf2 => "bin",
             Self::IntelHex => "ihex",
             Self::MotorolaSrec => "s19",
             Self::Elf => "elf",
@@ -70,10 +72,19 @@ pub struct ParsedFirmware {
 pub enum RenesasFlashPreset {
     RaInternalFlash,
     RCarQspiHyperFlash,
+    RCarGen2Qspi,
     RzG2QspiFlash,
+    RzFiveFlash,
+    RzA1Flash,
+    SynergyS7G2,
     Rh850CodeFlash,
     RxCodeFlash,
     Rl78CodeFlash,
+    Stm32F4,
+    Stm32H7,
+    Rp2040,
+    Nrf52,
+    Esp32S3,
     Custom,
 }
 
@@ -81,10 +92,19 @@ impl RenesasFlashPreset {
     pub const ALL: &'static [RenesasFlashPreset] = &[
         Self::RaInternalFlash,
         Self::RCarQspiHyperFlash,
+        Self::RCarGen2Qspi,
         Self::RzG2QspiFlash,
+        Self::RzFiveFlash,
+        Self::RzA1Flash,
+        Self::SynergyS7G2,
         Self::Rh850CodeFlash,
         Self::RxCodeFlash,
         Self::Rl78CodeFlash,
+        Self::Stm32F4,
+        Self::Stm32H7,
+        Self::Rp2040,
+        Self::Nrf52,
+        Self::Esp32S3,
         Self::Custom,
     ];
 
@@ -92,35 +112,53 @@ impl RenesasFlashPreset {
         match self {
             Self::RaInternalFlash => "Renesas RA (Cortex-M Internal Flash)",
             Self::RCarQspiHyperFlash => "Renesas R-Car Gen3/Gen4 (QSPI / HyperFlash)",
+            Self::RCarGen2Qspi => "Renesas R-Car Gen2 (QSPI Flash)",
             Self::RzG2QspiFlash => "Renesas RZ/G2 & RZ/V2 (SPI/xSPI Flash)",
+            Self::RzFiveFlash => "Renesas RZ/Five (RISC-V)",
+            Self::RzA1Flash => "Renesas RZ/A1 (R7S72100)",
+            Self::SynergyS7G2 => "Renesas Synergy S7G2",
             Self::Rh850CodeFlash => "Renesas RH850 Automotive (Code Flash)",
             Self::RxCodeFlash => "Renesas RX Family (Code Flash)",
             Self::Rl78CodeFlash => "Renesas RL78 (Code Flash)",
+            Self::Stm32F4 => "STM32F4xx (OpenOCD SWD)",
+            Self::Stm32H7 => "STM32H7xx (OpenOCD SWD)",
+            Self::Rp2040 => "Raspberry Pi RP2040 (OpenOCD SWD)",
+            Self::Nrf52 => "Nordic nRF52 (OpenOCD SWD)",
+            Self::Esp32S3 => "Espressif ESP32-S3 (USB-JTAG)",
             Self::Custom => "Custom Target Address & OpenOCD Config",
         }
     }
 
     pub fn default_base_addr(self) -> u64 {
         match self {
-            Self::RaInternalFlash => 0x0000_0000,
-            Self::RCarQspiHyperFlash => 0x0000_0000,
-            Self::RzG2QspiFlash => 0x2000_0000,
-            Self::Rh850CodeFlash => 0x0000_0000,
+            Self::RaInternalFlash
+            | Self::RCarQspiHyperFlash
+            | Self::RCarGen2Qspi
+            | Self::SynergyS7G2
+            | Self::Rh850CodeFlash
+            | Self::Rl78CodeFlash
+            | Self::Nrf52
+            | Self::Esp32S3
+            | Self::Custom => 0x0000_0000,
+            Self::RzG2QspiFlash | Self::RzFiveFlash => 0x2000_0000,
+            Self::RzA1Flash => 0x1800_0000,
             Self::RxCodeFlash => 0xFFF0_0000,
-            Self::Rl78CodeFlash => 0x0000_0000,
-            Self::Custom => 0x0000_0000,
+            Self::Stm32F4 | Self::Stm32H7 => 0x0800_0000,
+            Self::Rp2040 => 0x1000_0000,
         }
     }
 
     pub fn default_sector_size(self) -> u32 {
         match self {
-            Self::RaInternalFlash => 32 * 1024,
-            Self::RCarQspiHyperFlash => 256 * 1024,
-            Self::RzG2QspiFlash => 64 * 1024,
-            Self::Rh850CodeFlash => 32 * 1024,
-            Self::RxCodeFlash => 32 * 1024,
+            Self::RaInternalFlash
+            | Self::SynergyS7G2
+            | Self::Rh850CodeFlash
+            | Self::RxCodeFlash => 32 * 1024,
+            Self::RCarQspiHyperFlash | Self::RCarGen2Qspi => 256 * 1024,
+            Self::RzG2QspiFlash | Self::RzFiveFlash | Self::RzA1Flash | Self::Custom => 64 * 1024,
             Self::Rl78CodeFlash => 1024,
-            Self::Custom => 64 * 1024,
+            Self::Stm32F4 | Self::Stm32H7 => 128 * 1024,
+            Self::Rp2040 | Self::Nrf52 | Self::Esp32S3 => 4 * 1024,
         }
     }
 
@@ -128,17 +166,31 @@ impl RenesasFlashPreset {
         match self {
             Self::RaInternalFlash => Some("target/renesas_ra.cfg"),
             Self::RCarQspiHyperFlash => Some("target/renesas_rcar_gen3.cfg"),
+            Self::RCarGen2Qspi => Some("target/renesas_rcar_gen2.cfg"),
             Self::RzG2QspiFlash => Some("target/renesas_rz_g2.cfg"),
+            Self::RzFiveFlash => Some("target/renesas_rz_five.cfg"),
+            Self::RzA1Flash => Some("target/renesas_r7s72100.cfg"),
+            Self::SynergyS7G2 => Some("target/renesas_s7g2.cfg"),
             Self::Rh850CodeFlash => Some("target/renesas_rh850.cfg"),
             Self::RxCodeFlash => Some("target/renesas_rx.cfg"),
             Self::Rl78CodeFlash => Some("target/renesas_rl78.cfg"),
+            Self::Stm32F4 => Some("target/stm32f4x.cfg"),
+            Self::Stm32H7 => Some("target/stm32h7x.cfg"),
+            Self::Rp2040 => Some("target/rp2040.cfg"),
+            Self::Nrf52 => Some("target/nrf52.cfg"),
+            Self::Esp32S3 => Some("target/esp32s3.cfg"),
             Self::Custom => None,
         }
     }
 
     pub fn recommended_transport(self) -> JtagTransport {
         match self {
-            Self::RaInternalFlash => JtagTransport::Swd,
+            Self::RaInternalFlash
+            | Self::SynergyS7G2
+            | Self::Stm32F4
+            | Self::Stm32H7
+            | Self::Rp2040
+            | Self::Nrf52 => JtagTransport::Swd,
             _ => JtagTransport::Jtag,
         }
     }
@@ -495,6 +547,12 @@ pub fn inspect_firmware_file(
     parse_firmware_bytes(&path.display().to_string(), &raw, default_base_addr)
 }
 
+const UF2_MAGIC_START0: u32 = 0x0A32_4655; // "UF2\n"
+const UF2_MAGIC_START1: u32 = 0x9E5D_5157;
+const UF2_MAGIC_END: u32 = 0x0AB1_6F30;
+const UF2_FLAG_FAMILY_ID_PRESENT: u32 = 0x0000_2000;
+const UF2_FLAG_NOT_MAIN_FLASH: u32 = 0x0000_0001;
+
 pub fn parse_firmware_bytes(
     path_label: &str,
     raw: &[u8],
@@ -509,6 +567,15 @@ pub fn parse_firmware_bytes(
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
+
+    if ext == "uf2"
+        || (raw.len() >= 512
+            && raw.len().is_multiple_of(512)
+            && u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) == UF2_MAGIC_START0
+            && u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) == UF2_MAGIC_START1)
+    {
+        return parse_uf2(path_label, raw);
+    }
 
     if let Ok(text) = std::str::from_utf8(raw) {
         let first_non_empty = text
@@ -553,6 +620,134 @@ pub fn parse_firmware_bytes(
         },
         payload: raw.to_vec(),
     })
+}
+
+/// Parses a Microsoft UF2 (USB Flashing Format) file made of 512-byte blocks.
+pub fn parse_uf2(path_label: &str, raw: &[u8]) -> Result<ParsedFirmware, String> {
+    if raw.is_empty() || !raw.len().is_multiple_of(512) {
+        return Err(format!(
+            "Invalid UF2 size ({} B); UF2 files must be a non-empty multiple of 512 bytes.",
+            raw.len()
+        ));
+    }
+    let mut segments: Vec<(u64, Vec<u8>)> = Vec::new();
+    let mut family_id: Option<u32> = None;
+    let mut block_count = 0usize;
+
+    for (idx, block) in raw.as_chunks::<512>().0.iter().enumerate() {
+        let le_u32 = |off: usize| -> u32 {
+            u32::from_le_bytes([block[off], block[off + 1], block[off + 2], block[off + 3]])
+        };
+        let m0 = le_u32(0);
+        let m1 = le_u32(4);
+        let mend = le_u32(508);
+        if m0 != UF2_MAGIC_START0 || m1 != UF2_MAGIC_START1 || mend != UF2_MAGIC_END {
+            return Err(format!(
+                "UF2 block {idx}: bad magic numbers (0x{m0:08X}, 0x{m1:08X}, 0x{mend:08X})."
+            ));
+        }
+        let flags = le_u32(8);
+        if (flags & UF2_FLAG_NOT_MAIN_FLASH) != 0 {
+            continue;
+        }
+        let target_addr = u64::from(le_u32(12));
+        let payload_size = le_u32(16) as usize;
+        if payload_size > 476 {
+            return Err(format!(
+                "UF2 block {idx}: payload size {payload_size} exceeds 476-byte block limit."
+            ));
+        }
+        if (flags & UF2_FLAG_FAMILY_ID_PRESENT) != 0 && family_id.is_none() {
+            family_id = Some(le_u32(28));
+        }
+        segments.push((target_addr, block[32..32 + payload_size].to_vec()));
+        block_count += 1;
+    }
+
+    let (base_address, end_address, payload) = flatten_segments(&segments)?;
+    let crc32 = crc32_ieee(&payload);
+    let sha256 = sha256_hex(&payload);
+    let notes = match family_id {
+        Some(fid) => {
+            format!("UF2 blocks verified ({block_count} flash block(s), family ID 0x{fid:08X}).")
+        }
+        None => format!("UF2 blocks verified ({block_count} flash block(s))."),
+    };
+    Ok(ParsedFirmware {
+        info: FirmwareImageInfo {
+            path: path_label.to_string(),
+            format: FirmwareFormat::Uf2,
+            file_bytes: raw.len(),
+            payload_bytes: payload.len(),
+            base_address,
+            end_address,
+            entry_point: None,
+            record_count: block_count,
+            crc32,
+            sha256,
+            notes,
+            hex_preview: format_hex_dump(&payload, base_address, 256),
+        },
+        payload,
+    })
+}
+
+/// Validates expected golden CRC-32 and/or SHA-256 digests against a parsed firmware image.
+pub fn check_expected_hashes(
+    info: &FirmwareImageInfo,
+    expect_crc32: Option<&str>,
+    expect_sha256: Option<&str>,
+) -> Result<(), String> {
+    if let Some(raw_crc) = expect_crc32 {
+        let clean = raw_crc
+            .trim()
+            .trim_start_matches("0x")
+            .trim_start_matches("0X");
+        let expected = u32::from_str_radix(clean, 16)
+            .map_err(|_| format!("Invalid --expect-crc32 hex value `{raw_crc}`."))?;
+        if info.crc32 != expected {
+            return Err(format!(
+                "CRC-32 mismatch: file has 0x{:08X}, expected 0x{expected:08X}.",
+                info.crc32
+            ));
+        }
+    }
+    if let Some(raw_sha) = expect_sha256 {
+        let expected = raw_sha.trim().to_ascii_lowercase();
+        if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid --expect-sha256 value (must be 64 hex characters).".into());
+        }
+        if info.sha256 != expected {
+            return Err(format!(
+                "SHA-256 mismatch: file has {}, expected {expected}.",
+                info.sha256
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Compares any two firmware images (including across formats, e.g. `.mot` vs readback `.bin`).
+pub fn diff_firmware_files(
+    path_a: &Path,
+    path_b: &Path,
+    default_base_addr: u64,
+) -> Result<(FirmwareImageInfo, FirmwareImageInfo, FlashVerifyDiff), String> {
+    let a = inspect_firmware_file(path_a, default_base_addr)?;
+    let b = inspect_firmware_file(path_b, default_base_addr)?;
+    let diff = verify_buffers(&a.payload, &b.payload, a.info.base_address);
+    Ok((a.info, b.info, diff))
+}
+
+fn unique_runtime_temp_path(prefix: &str, ext: &str) -> PathBuf {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    base.join(format!("{prefix}-{}-{nanos}.{ext}", std::process::id()))
 }
 
 fn parse_elf_summary(
@@ -1090,7 +1285,13 @@ fn build_openocd_flash_args(
     Ok(args)
 }
 
-fn run_openocd_flash_process(args: &[String]) -> (bool, bool, String, u64) {
+/// Base 60 s plus one second per 16 KiB, capped at 30 min, so big images are not killed mid-write.
+fn flash_timeout(bytes: usize) -> Duration {
+    let extra = (bytes / (16 * 1024)) as u64;
+    (OPENOCD_FLASH_TIMEOUT + Duration::from_secs(extra)).min(Duration::from_secs(30 * 60))
+}
+
+fn run_openocd_flash_process(args: &[String], timeout: Duration) -> (bool, bool, String, u64) {
     let start = Instant::now();
     let child_res = Command::new("openocd")
         .args(args)
@@ -1107,12 +1308,29 @@ fn run_openocd_flash_process(args: &[String]) -> (bool, bool, String, u64) {
         );
     };
 
+    // Drain both pipes concurrently: a chatty OpenOCD fills the 64 KiB pipe buffer
+    // and blocks forever if nobody reads until exit, which looked like a timeout.
+    let out_reader = child.stdout.take().map(|mut s| {
+        thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = s.read_to_string(&mut buf);
+            buf
+        })
+    });
+    let err_reader = child.stderr.take().map(|mut s| {
+        thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = s.read_to_string(&mut buf);
+            buf
+        })
+    });
+
     let mut timed_out = false;
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break Some(st),
             Ok(None) => {
-                if start.elapsed() >= OPENOCD_FLASH_TIMEOUT {
+                if start.elapsed() >= timeout {
                     timed_out = true;
                     let _ = child.kill();
                     let _ = child.wait();
@@ -1124,14 +1342,8 @@ fn run_openocd_flash_process(args: &[String]) -> (bool, bool, String, u64) {
         }
     };
 
-    let mut out = String::new();
-    let mut err = String::new();
-    if let Some(mut s) = child.stdout.take() {
-        let _ = s.read_to_string(&mut out);
-    }
-    if let Some(mut s) = child.stderr.take() {
-        let _ = s.read_to_string(&mut err);
-    }
+    let out = out_reader.and_then(|h| h.join().ok()).unwrap_or_default();
+    let err = err_reader.and_then(|h| h.join().ok()).unwrap_or_default();
     let duration_ms = start.elapsed().as_millis() as u64;
     let combined = format!("{out}\n{err}").trim().to_string();
     (
@@ -1140,6 +1352,19 @@ fn run_openocd_flash_process(args: &[String]) -> (bool, bool, String, u64) {
         combined,
         duration_ms,
     )
+}
+
+/// A verify only counts as passed when OpenOCD prints "verified N bytes" and no
+/// binary-compare `diff N address ...` lines. "checksum mismatch - attempting binary
+/// compare" alone is NOT a failure: OpenOCD falls back to a byte compare on targets
+/// without a working on-chip CRC algorithm.
+fn openocd_log_confirms_verify(log: &str) -> bool {
+    let l = log.to_ascii_lowercase();
+    let has_diff_line = l.lines().any(|line| {
+        let t = line.trim_start();
+        t.starts_with("diff ") && t[5..].starts_with(|c: char| c.is_ascii_digit())
+    });
+    l.contains("verified ") && !has_diff_line && !l.contains("checksum failed")
 }
 
 fn virtual_offset(base_address: u64, preset: RenesasFlashPreset) -> usize {
@@ -1280,7 +1505,14 @@ pub fn execute_flash_operation(
                 Ok(a) => a,
                 Err(e) => return err_result(op, false, slot_index, job.base_address, &e, steps),
             };
-            let (ok, timed_out, combined, ms) = run_openocd_flash_process(&args);
+            let (ok, timed_out, combined, ms) = run_openocd_flash_process(
+                &args,
+                flash_timeout(if job.full_bank_erase {
+                    16 * 1024 * 1024
+                } else {
+                    job.length
+                }),
+            );
             let summary = if timed_out {
                 format!("OpenOCD erase timed out after {ms} ms")
             } else if ok {
@@ -1331,7 +1563,8 @@ pub fn execute_flash_operation(
                 Ok(a) => a,
                 Err(e) => return err_result(op, false, slot_index, job.base_address, &e, steps),
             };
-            let (ok, timed_out, combined, ms) = run_openocd_flash_process(&args);
+            let (ok, timed_out, combined, ms) =
+                run_openocd_flash_process(&args, flash_timeout(job.length));
             let all_erased = ok && !combined.to_ascii_lowercase().contains("not erased");
             FlashOpResult {
                 op,
@@ -1376,9 +1609,30 @@ pub fn execute_flash_operation(
                 Ok(i) => i,
                 Err(e) => return err_result(op, false, slot_index, job.base_address, &e, steps),
             };
-            let esc_path = escape_tcl_path(p);
             let fmt = parsed.info.format.openocd_format();
-            let offset_arg = if parsed.info.format == FirmwareFormat::RawBinary {
+            // OpenOCD has no native UF2 reader, so stage the flattened payload in a private temp .bin.
+            let staged_bin = if parsed.info.format == FirmwareFormat::Uf2 {
+                let tmp = unique_runtime_temp_path("sigprobe-uf2", "bin");
+                if let Err(e) = fs::write(&tmp, &parsed.payload) {
+                    return err_result(
+                        op,
+                        false,
+                        slot_index,
+                        parsed.info.base_address,
+                        &format!("Failed to stage UF2 payload as temp binary: {e}"),
+                        steps,
+                    );
+                }
+                Some(tmp)
+            } else {
+                None
+            };
+            let target_path = staged_bin.as_deref().unwrap_or(p);
+            let esc_path = escape_tcl_path(target_path);
+            let offset_arg = if matches!(
+                parsed.info.format,
+                FirmwareFormat::RawBinary | FirmwareFormat::Uf2
+            ) {
                 format!(" 0x{:08x}", parsed.info.base_address)
             } else {
                 String::new()
@@ -1430,10 +1684,19 @@ pub fn execute_flash_operation(
             let args = match build_openocd_flash_args(dev, probe_cfg, job, &cmds) {
                 Ok(a) => a,
                 Err(e) => {
+                    if let Some(tmp) = staged_bin {
+                        let _ = fs::remove_file(tmp);
+                    }
                     return err_result(op, false, slot_index, parsed.info.base_address, &e, steps);
                 }
             };
-            let (ok, timed_out, combined, ms) = run_openocd_flash_process(&args);
+            let (proc_ok, timed_out, combined, ms) =
+                run_openocd_flash_process(&args, flash_timeout(parsed.info.payload_bytes));
+            if let Some(tmp) = staged_bin {
+                let _ = fs::remove_file(tmp);
+            }
+            let wants_verify = op == FlashOpKind::Verify || job.verify_after_write;
+            let ok = proc_ok && (!wants_verify || openocd_log_confirms_verify(&combined));
             let summary = if timed_out {
                 format!("OpenOCD operation timed out after {ms} ms")
             } else if ok {
@@ -1459,9 +1722,13 @@ pub fn execute_flash_operation(
                 throughput_kbps: throughput(parsed.info.payload_bytes, ms),
                 base_address: parsed.info.base_address,
                 expected_crc32: Some(parsed.info.crc32),
-                target_crc32: if ok { Some(parsed.info.crc32) } else { None },
+                target_crc32: if ok && wants_verify {
+                    Some(parsed.info.crc32)
+                } else {
+                    None
+                },
                 expected_sha256: Some(parsed.info.sha256.clone()),
-                target_sha256: if ok {
+                target_sha256: if ok && wants_verify {
                     Some(parsed.info.sha256.clone())
                 } else {
                     None
@@ -1476,7 +1743,10 @@ pub fn execute_flash_operation(
         }
         FlashOpKind::Readback => {
             let out_file: PathBuf = output_path.map(Path::to_path_buf).unwrap_or_else(|| {
-                std::env::temp_dir().join(format!("sigprobe-dump-0x{:08x}.bin", job.base_address))
+                unique_runtime_temp_path(
+                    &format!("sigprobe-dump-0x{:08x}", job.base_address),
+                    "bin",
+                )
             });
             let esc_out = escape_tcl_path(&out_file);
             steps.push(format!(
@@ -1498,7 +1768,8 @@ pub fn execute_flash_operation(
                 Ok(a) => a,
                 Err(e) => return err_result(op, false, slot_index, job.base_address, &e, steps),
             };
-            let (ok, timed_out, combined, ms) = run_openocd_flash_process(&args);
+            let (ok, timed_out, combined, ms) =
+                run_openocd_flash_process(&args, flash_timeout(job.length));
             let read_bytes = if ok { fs::read(&out_file).ok() } else { None };
             let (target_crc, target_sha, preview, count) = match read_bytes {
                 Some(ref data) => (
@@ -1737,10 +2008,10 @@ fn execute_simulated_flash(
                 let diff = verify_buffers(&parsed.payload, &rb, parsed.info.base_address);
                 ok = diff.passed;
                 steps.push(format!(
-                    "4. Readback Verify {}: CRC32 0x{:08X} | SHA-256 {}…",
+                    "4. Readback Verify {}: CRC32 0x{:08X} | SHA-256 {}",
                     if diff.passed { "PASSED" } else { "FAILED" },
                     diff.actual_crc32,
-                    &diff.actual_sha256[..16]
+                    diff.actual_sha256
                 ));
                 verify_diff = Some(diff);
             }
@@ -1750,24 +2021,40 @@ fn execute_simulated_flash(
 
             let ms = start.elapsed().as_millis().max(18) as u64;
             let kbps = throughput(parsed.payload.len(), ms);
-            let _ = writeln!(
-                log,
-                "wrote {} bytes from {} at 0x{:08x} ({:.1} KiB/s)\nverified CRC32=0x{:08X} SHA256={}",
-                parsed.payload.len(),
-                p.display(),
-                parsed.info.base_address,
-                kbps,
-                parsed.info.crc32,
-                parsed.info.sha256
-            );
+            if job.verify_after_write {
+                let _ = writeln!(
+                    log,
+                    "wrote {} bytes from {} at 0x{:08x} ({:.1} KiB/s)\nverified CRC32=0x{:08X} SHA256={}",
+                    parsed.payload.len(),
+                    p.display(),
+                    parsed.info.base_address,
+                    kbps,
+                    parsed.info.crc32,
+                    parsed.info.sha256
+                );
+            } else {
+                let _ = writeln!(
+                    log,
+                    "wrote {} bytes from {} at 0x{:08x} ({:.1} KiB/s)",
+                    parsed.payload.len(),
+                    p.display(),
+                    parsed.info.base_address,
+                    kbps
+                );
+            }
 
+            let verb = if job.verify_after_write {
+                "Flashed & verified"
+            } else {
+                "Flashed"
+            };
             FlashOpResult {
                 op,
                 ok,
                 simulated: true,
                 slot_index,
                 summary: format!(
-                    "Flashed & verified {} B @ 0x{:08X} | CRC32 0x{:08X} ({kbps:.1} KB/s) [sim]",
+                    "{verb} {} B @ 0x{:08X} | CRC32 0x{:08X} ({kbps:.1} KB/s) [sim]",
                     parsed.payload.len(),
                     parsed.info.base_address,
                     parsed.info.crc32
@@ -1777,15 +2064,9 @@ fn execute_simulated_flash(
                 throughput_kbps: kbps,
                 base_address: parsed.info.base_address,
                 expected_crc32: Some(parsed.info.crc32),
-                target_crc32: verify_diff
-                    .as_ref()
-                    .map(|d| d.actual_crc32)
-                    .or(Some(parsed.info.crc32)),
+                target_crc32: verify_diff.as_ref().map(|d| d.actual_crc32),
                 expected_sha256: Some(parsed.info.sha256.clone()),
-                target_sha256: verify_diff
-                    .as_ref()
-                    .map(|d| d.actual_sha256.clone())
-                    .or_else(|| Some(parsed.info.sha256.clone())),
+                target_sha256: verify_diff.as_ref().map(|d| d.actual_sha256.clone()),
                 verify_diff,
                 hex_preview: Some(parsed.info.hex_preview.clone()),
                 image_info: Some(parsed.info),
@@ -2054,6 +2335,75 @@ mod tests {
         assert_eq!(parse_byte_length("1MB").unwrap(), 1_048_576);
         assert_eq!(parse_byte_length("0x4000").unwrap(), 16_384);
         assert!(parse_byte_length("0").is_err());
+    }
+
+    #[test]
+    fn verify_requires_explicit_openocd_confirmation() {
+        assert!(openocd_log_confirms_verify(
+            "verified 4096 bytes in 0.4s (10 KiB/s)"
+        ));
+        assert!(!openocd_log_confirms_verify("shutdown command invoked"));
+        // CRC fallback to binary compare that then succeeds is a pass.
+        assert!(openocd_log_confirms_verify(
+            "checksum mismatch - attempting binary compare\nverified 8 bytes in 0.1s"
+        ));
+        assert!(!openocd_log_confirms_verify(
+            "checksum mismatch - attempting binary compare\ndiff 0 address 0x00000010. Was 0xff instead of 0xde\nverified 8 bytes"
+        ));
+    }
+
+    #[test]
+    fn uf2_parse_and_cross_format_diff_and_hash_gates() {
+        let mut block = [0u8; 512];
+        block[0..4].copy_from_slice(&UF2_MAGIC_START0.to_le_bytes());
+        block[4..8].copy_from_slice(&UF2_MAGIC_START1.to_le_bytes());
+        block[8..12].copy_from_slice(&UF2_FLAG_FAMILY_ID_PRESENT.to_le_bytes());
+        block[12..16].copy_from_slice(&0x1000_0000u32.to_le_bytes());
+        block[16..20].copy_from_slice(&4u32.to_le_bytes());
+        block[20..24].copy_from_slice(&0u32.to_le_bytes());
+        block[24..28].copy_from_slice(&1u32.to_le_bytes());
+        block[28..32].copy_from_slice(&0xE48B_FF56u32.to_le_bytes());
+        block[32..36].copy_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
+        block[508..512].copy_from_slice(&UF2_MAGIC_END.to_le_bytes());
+
+        let parsed = parse_firmware_bytes("app.uf2", &block, 0).expect("valid uf2");
+        assert_eq!(parsed.info.format, FirmwareFormat::Uf2);
+        assert_eq!(parsed.info.base_address, 0x1000_0000);
+        assert_eq!(parsed.payload, vec![0xDE, 0xAD, 0xBE, 0xEF]);
+        assert!(parsed.info.notes.contains("0xE48BFF56"));
+        assert!(
+            check_expected_hashes(
+                &parsed.info,
+                Some(&format!("{:08X}", parsed.info.crc32)),
+                Some(&parsed.info.sha256)
+            )
+            .is_ok()
+        );
+        assert!(check_expected_hashes(&parsed.info, Some("00000000"), None).is_err());
+
+        // Bad magic must be rejected
+        let mut bad = block;
+        bad[508] ^= 0xFF;
+        assert!(parse_uf2("bad.uf2", &bad).is_err());
+
+        // Cross-format diff against matching vs altered raw binary
+        let dir = std::env::temp_dir().join(format!("sigprobe-uf2-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let p_uf2 = dir.join("fw.uf2");
+        let p_ok = dir.join("ok.bin");
+        let p_bad = dir.join("bad.bin");
+        fs::write(&p_uf2, block).unwrap();
+        fs::write(&p_ok, [0xDE, 0xAD, 0xBE, 0xEF]).unwrap();
+        fs::write(&p_bad, [0xDE, 0xAD, 0x00, 0xEF]).unwrap();
+        assert!(diff_firmware_files(&p_uf2, &p_ok, 0).unwrap().2.passed);
+        assert_eq!(
+            diff_firmware_files(&p_uf2, &p_bad, 0)
+                .unwrap()
+                .2
+                .mismatched_bytes,
+            1
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

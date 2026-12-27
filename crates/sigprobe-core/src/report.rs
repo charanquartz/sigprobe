@@ -366,4 +366,15 @@ mod tests {
         assert!(md.contains("Regression Detected:** **YES**"));
         assert!(md.contains("REGRESSED"));
     }
+
+    #[test]
+    fn udev_rules_cover_modemmanager_ignore_and_major_probes() {
+        assert!(UDEV_RULES_TEMPLATE.contains("ID_MM_DEVICE_IGNORE"));
+        for vid in [
+            "1679", "045b", "1366", "0483", "1fc9", "0451", "1cbe", "303a", "03eb", "04d8", "09fb",
+            "1209", "20b7", "067b",
+        ] {
+            assert!(UDEV_RULES_TEMPLATE.contains(vid), "missing udev VID {vid}");
+        }
+    }
 }

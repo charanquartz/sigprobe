@@ -3,8 +3,9 @@ use sigprobe_core::BenchMonitor;
 use sigprobe_core::baseline::{GoldenBaseline, compare_against_baseline};
 use sigprobe_core::cheetah::{run_spi_loopback_test, transceive_spi_raw};
 use sigprobe_core::flasher::{
-    FlashJobConfig, FlashOpKind, RenesasFlashPreset, VirtualFlashStore, execute_flash_operation,
-    generate_sample_srec, parse_byte_length, parse_u64_addr,
+    FlashJobConfig, FlashOpKind, RenesasFlashPreset, VirtualFlashStore, check_expected_hashes,
+    diff_firmware_files, execute_flash_operation, generate_sample_srec, inspect_firmware_file,
+    parse_byte_length, parse_u64_addr,
 };
 use sigprobe_core::jtag::run_openocd_tcl_command;
 use sigprobe_core::model::{
@@ -174,11 +175,32 @@ enum BaselineAction {
 
 #[derive(Subcommand)]
 enum FlashAction {
-    /// Inspect firmware (.bin/.hex/.srec/.mot/.elf) and print CRC-32, SHA-256, and load range
+    /// Inspect firmware (.bin/.hex/.srec/.mot/.elf/.uf2) and print CRC-32, SHA-256, and load range
     Inspect {
         file: PathBuf,
         #[arg(long, default_value = "0x00000000")]
         addr: String,
+        /// Fail if file IEEE CRC-32 does not match this hex value
+        #[arg(long)]
+        expect_crc32: Option<String>,
+        /// Fail if file SHA-256 does not match this 64-char hex digest
+        #[arg(long)]
+        expect_sha256: Option<String>,
+    },
+    /// Compare two firmware images (supports cross-format .mot/.hex/.bin/.elf/.uf2 diffs)
+    Diff {
+        file_a: PathBuf,
+        file_b: PathBuf,
+        #[arg(long, default_value = "0x00000000")]
+        addr: String,
+    },
+    /// Print sha256sum-compatible digest and IEEE CRC-32 for a firmware image
+    Checksum {
+        file: PathBuf,
+        #[arg(long, default_value = "0x00000000")]
+        addr: String,
+        #[arg(long)]
+        json: bool,
     },
     /// Erase flash bank or address range on a JTAG-connected Renesas target
     Erase {
@@ -192,6 +214,9 @@ enum FlashAction {
         full: bool,
         #[arg(long)]
         target_cfg: Option<String>,
+        /// Confirm modifying a real target (required on live hardware)
+        #[arg(long)]
+        yes: bool,
         #[arg(long, default_value_t = 0)]
         slot: usize,
     },
@@ -225,6 +250,15 @@ enum FlashAction {
         no_reset: bool,
         #[arg(long)]
         target_cfg: Option<String>,
+        /// Fail before touching flash if image IEEE CRC-32 does not match
+        #[arg(long)]
+        expect_crc32: Option<String>,
+        /// Fail before touching flash if image SHA-256 does not match
+        #[arg(long)]
+        expect_sha256: Option<String>,
+        /// Confirm modifying a real target (required on live hardware)
+        #[arg(long)]
+        yes: bool,
         #[arg(long, default_value_t = 0)]
         slot: usize,
     },
@@ -237,6 +271,12 @@ enum FlashAction {
         addr: String,
         #[arg(long)]
         target_cfg: Option<String>,
+        /// Fail if image IEEE CRC-32 does not match before verifying target
+        #[arg(long)]
+        expect_crc32: Option<String>,
+        /// Fail if image SHA-256 does not match before verifying target
+        #[arg(long)]
+        expect_sha256: Option<String>,
         #[arg(long, default_value_t = 0)]
         slot: usize,
     },
@@ -660,7 +700,12 @@ fn main() -> ExitCode {
                         output.display()
                     );
                 }
-                FlashAction::Inspect { file, addr } => {
+                FlashAction::Inspect {
+                    file,
+                    addr,
+                    expect_crc32,
+                    expect_sha256,
+                } => {
                     let base = match parse_u64_addr(&addr) {
                         Ok(a) => a,
                         Err(e) => {
@@ -668,6 +713,21 @@ fn main() -> ExitCode {
                             return ExitCode::from(1);
                         }
                     };
+                    if expect_crc32.is_some() || expect_sha256.is_some() {
+                        match inspect_firmware_file(&file, base).and_then(|p| {
+                            check_expected_hashes(
+                                &p.info,
+                                expect_crc32.as_deref(),
+                                expect_sha256.as_deref(),
+                            )
+                        }) {
+                            Ok(()) => {}
+                            Err(e) => {
+                                eprintln!("Hash check FAILED: {e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                    }
                     let job = FlashJobConfig {
                         preset,
                         base_address: base,
@@ -689,6 +749,89 @@ fn main() -> ExitCode {
                         return ExitCode::from(1);
                     }
                 }
+                FlashAction::Diff {
+                    file_a,
+                    file_b,
+                    addr,
+                } => {
+                    let base = match parse_u64_addr(&addr) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            return ExitCode::from(1);
+                        }
+                    };
+                    match diff_firmware_files(&file_a, &file_b, base) {
+                        Ok((ia, ib, diff)) => {
+                            println!(
+                                "A: {} ({}, {} B, CRC32 0x{:08X})",
+                                ia.path,
+                                ia.format.label(),
+                                ia.payload_bytes,
+                                ia.crc32
+                            );
+                            println!(
+                                "B: {} ({}, {} B, CRC32 0x{:08X})",
+                                ib.path,
+                                ib.format.label(),
+                                ib.payload_bytes,
+                                ib.crc32
+                            );
+                            if diff.passed {
+                                println!("MATCH: all {} bytes identical.", diff.total_bytes);
+                            } else {
+                                println!(
+                                    "MISMATCH: {} / {} byte(s) differ (first @ 0x{:08X}, A=0x{:02X}, B={})",
+                                    diff.mismatched_bytes,
+                                    diff.total_bytes,
+                                    diff.first_mismatch_addr.unwrap_or(base),
+                                    diff.first_expected.unwrap_or(0),
+                                    diff.first_actual
+                                        .map(|v| format!("0x{v:02X}"))
+                                        .unwrap_or_else(|| "EOF".into())
+                                );
+                                return ExitCode::from(2);
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
+                FlashAction::Checksum { file, addr, json } => {
+                    let base = match parse_u64_addr(&addr) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            return ExitCode::from(1);
+                        }
+                    };
+                    match inspect_firmware_file(&file, base) {
+                        Ok(parsed) => {
+                            if json {
+                                println!(
+                                    "{}",
+                                    serde_json::to_string_pretty(&parsed.info)
+                                        .expect("serialize checksum info")
+                                );
+                            } else {
+                                println!(
+                                    "{}  {}  (crc32=0x{:08X}, format={}, bytes={})",
+                                    parsed.info.sha256,
+                                    parsed.info.path,
+                                    parsed.info.crc32,
+                                    parsed.info.format.label(),
+                                    parsed.info.payload_bytes
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
                 FlashAction::Erase {
                     bank,
                     addr,
@@ -696,7 +839,14 @@ fn main() -> ExitCode {
                     full,
                     target_cfg,
                     slot,
+                    yes,
                 } => {
+                    if !profile.is_simulated() && !yes {
+                        eprintln!(
+                            "Refusing to modify live target flash without --yes (this cannot be undone)."
+                        );
+                        return ExitCode::from(2);
+                    }
                     let (base, length) = match (parse_u64_addr(&addr), parse_byte_length(&len)) {
                         (Ok(a), Ok(l)) => (a, l),
                         (Err(e), _) | (_, Err(e)) => {
@@ -778,8 +928,17 @@ fn main() -> ExitCode {
                     no_verify,
                     no_reset,
                     target_cfg,
+                    expect_crc32,
+                    expect_sha256,
                     slot,
+                    yes,
                 } => {
+                    if !profile.is_simulated() && !yes {
+                        eprintln!(
+                            "Refusing to modify live target flash without --yes (this cannot be undone)."
+                        );
+                        return ExitCode::from(2);
+                    }
                     let base = match parse_u64_addr(&addr) {
                         Ok(a) => a,
                         Err(e) => {
@@ -787,6 +946,21 @@ fn main() -> ExitCode {
                             return ExitCode::from(1);
                         }
                     };
+                    if expect_crc32.is_some() || expect_sha256.is_some() {
+                        match inspect_firmware_file(&file, base).and_then(|p| {
+                            check_expected_hashes(
+                                &p.info,
+                                expect_crc32.as_deref(),
+                                expect_sha256.as_deref(),
+                            )
+                        }) {
+                            Ok(()) => {}
+                            Err(e) => {
+                                eprintln!("Refusing to flash — hash check FAILED: {e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                    }
                     let job = FlashJobConfig {
                         preset,
                         bank,
@@ -820,6 +994,8 @@ fn main() -> ExitCode {
                     bank,
                     addr,
                     target_cfg,
+                    expect_crc32,
+                    expect_sha256,
                     slot,
                 } => {
                     let base = match parse_u64_addr(&addr) {
@@ -829,6 +1005,21 @@ fn main() -> ExitCode {
                             return ExitCode::from(1);
                         }
                     };
+                    if expect_crc32.is_some() || expect_sha256.is_some() {
+                        match inspect_firmware_file(&file, base).and_then(|p| {
+                            check_expected_hashes(
+                                &p.info,
+                                expect_crc32.as_deref(),
+                                expect_sha256.as_deref(),
+                            )
+                        }) {
+                            Ok(()) => {}
+                            Err(e) => {
+                                eprintln!("Hash check FAILED: {e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                    }
                     let job = FlashJobConfig {
                         preset,
                         bank,

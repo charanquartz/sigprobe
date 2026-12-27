@@ -1,8 +1,8 @@
 use crate::app::WorkerCommand;
 use crate::views::{
     clear_listbox, make_badge, make_plain_row, make_section_header, make_status_dot,
-    set_badge_style, set_dot_style, set_value_tone, state_css, state_dot_css, target_accent,
-    target_icon, target_value_tone,
+    set_adapter_labels, set_badge_style, set_dot_style, set_value_tone, state_css, state_dot_css,
+    target_accent, target_icon,
 };
 use crate::widgets::gauges::FleetVisualDeck;
 use crate::widgets::signal_chart::MiniSparkline;
@@ -26,12 +26,14 @@ struct FleetCardWidgets {
     title_lbl: gtk4::Label,
     state_badge: gtk4::Label,
     adapter_lbl: gtk4::Label,
-    signal_lbl: gtk4::Label,
+    adapter_vid_lbl: gtk4::Label,
     sparkline: MiniSparkline,
     rail_val: gtk4::Label,
     clock_val: gtk4::Label,
     flaps_val: gtk4::Label,
-    counts_lbl: gtk4::Label,
+    pass_lbl: gtk4::Label,
+    warn_lbl: gtk4::Label,
+    fail_lbl: gtk4::Label,
 }
 
 #[derive(Clone)]
@@ -420,13 +422,20 @@ impl OverviewPage {
                 sub.push_str(&format!(" · tty: {}", dev.tty_nodes.join(", ")));
             }
 
-            let row = make_plain_row(&format!("{} ({})", dev.probe_label, dev.vid_pid()), &sub);
+            let row = make_plain_row(&dev.probe_label, &sub);
 
             let suffix_box = gtk4::Box::builder()
                 .orientation(gtk4::Orientation::Horizontal)
                 .spacing(6)
                 .valign(gtk4::Align::Center)
                 .build();
+
+            let vid_pill = gtk4::Label::builder()
+                .label(dev.vid_pid())
+                .valign(gtk4::Align::Center)
+                .build();
+            vid_pill.add_css_class("vid-chip");
+            suffix_box.append(&vid_pill);
 
             if dev.matched_target.is_none() && !dev.is_root_hub {
                 let vid = dev.vid;
@@ -522,7 +531,7 @@ fn build_fleet_card(
 ) -> (gtk4::Box, FleetCardWidgets) {
     let card = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
-        .spacing(10)
+        .spacing(8)
         .build();
     card.add_css_class("channel-card");
     if let Some(ptr) = gdk::Cursor::from_name("pointer", None) {
@@ -537,7 +546,7 @@ fn build_fleet_card(
     click.connect_released(move |_, _, _, _| cb_click(k_click, slot_click));
     card.add_controller(click);
 
-    // Row 1: Tightly aligned [dot] [icon] [Title / Adapter] ... [Signal %] [State]
+    // Row 1: Tightly aligned [dot] [icon] [Title / Sans Adapter + Mono VID:PID] ... [State]
     let header = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
         .spacing(8)
@@ -553,7 +562,7 @@ fn build_fleet_card(
 
     let title_box = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
-        .spacing(1)
+        .spacing(2)
         .hexpand(true)
         .build();
     let title_lbl = gtk4::Label::builder()
@@ -563,24 +572,25 @@ fn build_fleet_card(
         .build();
     title_lbl.add_css_class("heading");
 
+    let adapter_row = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(6)
+        .build();
     let adapter_lbl = gtk4::Label::builder()
-        .label(&snap.adapter_name)
         .xalign(0.0)
         .ellipsize(gtk4::pango::EllipsizeMode::End)
         .build();
     adapter_lbl.add_css_class("caption");
     adapter_lbl.add_css_class("dim-label");
-    adapter_lbl.add_css_class("monospace");
-    title_box.append(&title_lbl);
-    title_box.append(&adapter_lbl);
 
-    let signal_lbl = gtk4::Label::builder()
-        .label("—")
-        .valign(gtk4::Align::Center)
-        .build();
-    signal_lbl.add_css_class("title-4");
-    signal_lbl.add_css_class("numeric");
-    signal_lbl.add_css_class("monospace");
+    let adapter_vid_lbl = gtk4::Label::builder().valign(gtk4::Align::Center).build();
+    adapter_vid_lbl.add_css_class("vid-chip");
+    set_adapter_labels(&adapter_lbl, &adapter_vid_lbl, &snap.adapter_name);
+
+    adapter_row.append(&adapter_lbl);
+    adapter_row.append(&adapter_vid_lbl);
+    title_box.append(&title_lbl);
+    title_box.append(&adapter_row);
 
     let state_badge = make_badge(snap.state.label(), state_css(snap.state));
     state_badge.set_valign(gtk4::Align::Center);
@@ -588,10 +598,9 @@ fn build_fleet_card(
     header.append(&dot);
     header.append(&icon);
     header.append(&title_box);
-    header.append(&signal_lbl);
     header.append(&state_badge);
 
-    // Row 2: Recessed precision mini-oscilloscope (visible when device is present)
+    // Row 2: Slim inline trend sparkline (visible when device is present)
     let sparkline = MiniSparkline::new(target_accent(snap.kind));
     sparkline.widget().set_visible(snap.state.is_present());
 
@@ -614,24 +623,50 @@ fn build_fleet_card(
     specs_box.append(&sep2);
     specs_box.append(&flaps_cell);
 
-    // Row 4: Check counts + subtle Inspect affordance
+    // Row 4: Check counts (neutral baseline; only non-zero warn/fail take color) + Inspect affordance
     let footer = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Horizontal)
-        .spacing(8)
+        .spacing(6)
         .build();
-    let counts_lbl = gtk4::Label::builder()
-        .label("0 pass · 0 warn · 0 fail")
-        .xalign(0.0)
+    let counts_box = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .spacing(5)
         .hexpand(true)
         .build();
-    counts_lbl.add_css_class("caption");
-    counts_lbl.add_css_class("monospace");
+    let pass_lbl = gtk4::Label::builder().label("0 pass").xalign(0.0).build();
+    pass_lbl.add_css_class("caption");
+    pass_lbl.add_css_class("numeric");
+    pass_lbl.add_css_class("val-muted");
+
+    let dot1 = gtk4::Label::builder().label("·").build();
+    dot1.add_css_class("caption");
+    dot1.add_css_class("val-muted");
+
+    let warn_lbl = gtk4::Label::builder().label("0 warn").xalign(0.0).build();
+    warn_lbl.add_css_class("caption");
+    warn_lbl.add_css_class("numeric");
+    warn_lbl.add_css_class("val-muted");
+
+    let dot2 = gtk4::Label::builder().label("·").build();
+    dot2.add_css_class("caption");
+    dot2.add_css_class("val-muted");
+
+    let fail_lbl = gtk4::Label::builder().label("0 fail").xalign(0.0).build();
+    fail_lbl.add_css_class("caption");
+    fail_lbl.add_css_class("numeric");
+    fail_lbl.add_css_class("val-muted");
+
+    counts_box.append(&pass_lbl);
+    counts_box.append(&dot1);
+    counts_box.append(&warn_lbl);
+    counts_box.append(&dot2);
+    counts_box.append(&fail_lbl);
 
     let open_lbl = gtk4::Label::builder().label("Inspect ›").build();
     open_lbl.add_css_class("caption");
     open_lbl.add_css_class("dim-label");
 
-    footer.append(&counts_lbl);
+    footer.append(&counts_box);
     footer.append(&open_lbl);
 
     card.append(&header);
@@ -649,12 +684,14 @@ fn build_fleet_card(
             title_lbl,
             state_badge,
             adapter_lbl,
-            signal_lbl,
+            adapter_vid_lbl,
             sparkline,
             rail_val,
             clock_val,
             flaps_val,
-            counts_lbl,
+            pass_lbl,
+            warn_lbl,
+            fail_lbl,
         },
     )
 }
@@ -666,21 +703,13 @@ fn update_fleet_card(card: &FleetCardWidgets, snap: &TargetSnapshot) {
     }
     set_dot_style(&card.dot, state_dot_css(snap.state));
     set_badge_style(&card.state_badge, snap.state.label(), state_css(snap.state));
-    if card.adapter_lbl.text() != snap.adapter_name {
-        card.adapter_lbl.set_label(&snap.adapter_name);
-    }
+    set_adapter_labels(&card.adapter_lbl, &card.adapter_vid_lbl, &snap.adapter_name);
 
     let present = snap.state.is_present();
     card.sparkline.widget().set_visible(present);
     if present {
-        card.signal_lbl
-            .set_label(&format!("{}%", snap.metrics.signal_strength_pct));
-        set_value_tone(&card.signal_lbl, target_value_tone(snap.kind));
         card.sparkline
             .update(&snap.history_signal, target_accent(snap.kind));
-    } else {
-        card.signal_lbl.set_label("—");
-        set_value_tone(&card.signal_lbl, "val-muted");
     }
 
     let rail = snap
@@ -731,18 +760,18 @@ fn update_fleet_card(card: &FleetCardWidgets, snap: &TargetSnapshot) {
     );
 
     let (pass, warn, fail) = snap.count_by_severity();
-    card.counts_lbl
-        .set_label(&format!("{pass} pass · {warn} warn · {fail} fail"));
+    card.pass_lbl.set_label(&format!("{pass} pass"));
+    set_value_tone(&card.pass_lbl, "val-muted");
+
+    card.warn_lbl.set_label(&format!("{warn} warn"));
     set_value_tone(
-        &card.counts_lbl,
-        if fail > 0 {
-            "val-err"
-        } else if warn > 0 {
-            "val-warn"
-        } else if pass > 0 {
-            "val-ok"
-        } else {
-            "val-muted"
-        },
+        &card.warn_lbl,
+        if warn > 0 { "val-warn" } else { "val-muted" },
+    );
+
+    card.fail_lbl.set_label(&format!("{fail} fail"));
+    set_value_tone(
+        &card.fail_lbl,
+        if fail > 0 { "val-err" } else { "val-muted" },
     );
 }

@@ -5,6 +5,18 @@ All notable changes to **SigProbe** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Flasher no longer stalls when OpenOCD emits large output (pipes are drained concurrently).
+- Verify only passes when OpenOCD's transcript confirms it; target CRC/SHA are no longer claimed without a verify.
+- OpenOCD timeout now scales with image size; readback dumps use a unique per-run file name.
+
+### Added
+- Confirmation dialog before erase/write on live hardware; CLI `flash erase|write` require `--yes` on live hardware.
+- USB hotplug changes trigger an immediate re-scan.
+- `.deb` reloads udev rules on install.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

@@ -13,18 +13,32 @@ pub struct HardwareSignature {
 }
 
 pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
+    // --- Total Phase (SPI / I2C / Protocol Analyzers) ---
+    HardwareSignature {
+        vid: 0x1679,
+        pid: Some(0x2002),
+        target: TargetKind::Cheetah,
+        label: "Total Phase Cheetah SPI Host Adapter",
+    },
     HardwareSignature {
         vid: 0x1679,
         pid: Some(0x2001),
         target: TargetKind::Cheetah,
-        label: "Total Phase Cheetah SPI Host Adapter",
+        label: "Total Phase Beagle / Protocol Analyzer",
+    },
+    HardwareSignature {
+        vid: 0x1679,
+        pid: None,
+        target: TargetKind::Cheetah,
+        label: "Total Phase USB Adapter",
     },
     HardwareSignature {
         vid: 0x0403,
         pid: Some(0xe0d0),
         target: TargetKind::Cheetah,
-        label: "Total Phase Legacy USB Adapter",
+        label: "Total Phase Aardvark / Legacy Adapter",
     },
+    // --- Renesas Electronics (E1/E2/E2 Lite/E20/EZ-CUBE/Boot) ---
     HardwareSignature {
         vid: 0x045b,
         pid: Some(0x0232),
@@ -51,15 +65,59 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
     },
     HardwareSignature {
         vid: 0x045b,
+        pid: Some(0x0254),
+        target: TargetKind::Renesas,
+        label: "Renesas E2 / E2 Lite Emulator",
+    },
+    HardwareSignature {
+        vid: 0x045b,
+        pid: Some(0x82a0),
+        target: TargetKind::Renesas,
+        label: "Renesas EZ-CUBE / E1 Emulator",
+    },
+    HardwareSignature {
+        vid: 0x045b,
+        pid: Some(0x82a1),
+        target: TargetKind::Renesas,
+        label: "Renesas EZ-CUBE Emulator",
+    },
+    HardwareSignature {
+        vid: 0x045b,
         pid: None,
         target: TargetKind::Renesas,
         label: "Renesas USB Target",
+    },
+    // --- SEGGER J-Link ---
+    HardwareSignature {
+        vid: 0x1366,
+        pid: Some(0x0101),
+        target: TargetKind::Jtag,
+        label: "SEGGER J-Link Base / PLUS",
+    },
+    HardwareSignature {
+        vid: 0x1366,
+        pid: Some(0x1015),
+        target: TargetKind::Jtag,
+        label: "SEGGER J-Link OB / EDU",
+    },
+    HardwareSignature {
+        vid: 0x1366,
+        pid: Some(0x1020),
+        target: TargetKind::Jtag,
+        label: "SEGGER J-Link PRO / V11",
     },
     HardwareSignature {
         vid: 0x1366,
         pid: None,
         target: TargetKind::Jtag,
         label: "SEGGER J-Link",
+    },
+    // --- STMicroelectronics ST-LINK (V1 / V2 / V2-1 / V3) ---
+    HardwareSignature {
+        vid: 0x0483,
+        pid: Some(0x3744),
+        target: TargetKind::Jtag,
+        label: "ST-LINK/V1",
     },
     HardwareSignature {
         vid: 0x0483,
@@ -75,6 +133,12 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
     },
     HardwareSignature {
         vid: 0x0483,
+        pid: Some(0x374d),
+        target: TargetKind::Jtag,
+        label: "ST-LINK/V3 Loader",
+    },
+    HardwareSignature {
+        vid: 0x0483,
         pid: Some(0x374e),
         target: TargetKind::Jtag,
         label: "ST-LINK/V3",
@@ -86,10 +150,47 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
         label: "ST-LINK/V3 Bridge",
     },
     HardwareSignature {
+        vid: 0x0483,
+        pid: Some(0x3752),
+        target: TargetKind::Jtag,
+        label: "ST-LINK/V2-1 (Alt)",
+    },
+    HardwareSignature {
+        vid: 0x0483,
+        pid: Some(0x3753),
+        target: TargetKind::Jtag,
+        label: "ST-LINK/V3SET",
+    },
+    HardwareSignature {
+        vid: 0x0483,
+        pid: Some(0x3754),
+        target: TargetKind::Jtag,
+        label: "ST-LINK/V3MINIE",
+    },
+    HardwareSignature {
+        vid: 0x0483,
+        pid: Some(0x3757),
+        target: TargetKind::Jtag,
+        label: "ST-LINK/V3PWR",
+    },
+    // --- ARM CMSIS-DAP / NXP / Raspberry Pi ---
+    HardwareSignature {
         vid: 0x0d28,
         pid: Some(0x0204),
         target: TargetKind::Jtag,
         label: "ARM CMSIS-DAP / DAPLink",
+    },
+    HardwareSignature {
+        vid: 0x1fc9,
+        pid: Some(0x0143),
+        target: TargetKind::Jtag,
+        label: "NXP MCU-Link / Pro (CMSIS-DAP)",
+    },
+    HardwareSignature {
+        vid: 0x1fc9,
+        pid: Some(0x0090),
+        target: TargetKind::Jtag,
+        label: "NXP LPC-Link2",
     },
     HardwareSignature {
         vid: 0x2e8a,
@@ -97,6 +198,75 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
         target: TargetKind::Jtag,
         label: "Raspberry Pi Debug Probe",
     },
+    // --- Texas Instruments ---
+    HardwareSignature {
+        vid: 0x0451,
+        pid: Some(0xbef3),
+        target: TargetKind::Jtag,
+        label: "TI XDS110 Debug Probe",
+    },
+    HardwareSignature {
+        vid: 0x1cbe,
+        pid: Some(0x00fd),
+        target: TargetKind::Jtag,
+        label: "TI Stellaris / Tiva ICDI",
+    },
+    // --- Espressif / WCH / Microchip / Atmel ---
+    HardwareSignature {
+        vid: 0x303a,
+        pid: Some(0x1001),
+        target: TargetKind::Jtag,
+        label: "Espressif USB-JTAG / Serial Debug",
+    },
+    HardwareSignature {
+        vid: 0x1a86,
+        pid: Some(0x8010),
+        target: TargetKind::Jtag,
+        label: "WCH-LinkE (RISC-V)",
+    },
+    HardwareSignature {
+        vid: 0x1a86,
+        pid: Some(0x8012),
+        target: TargetKind::Jtag,
+        label: "WCH-LinkE (ARM / DAP)",
+    },
+    HardwareSignature {
+        vid: 0x03eb,
+        pid: Some(0x2111),
+        target: TargetKind::Jtag,
+        label: "Microchip / Atmel EDBG (CMSIS-DAP)",
+    },
+    HardwareSignature {
+        vid: 0x03eb,
+        pid: Some(0x2141),
+        target: TargetKind::Jtag,
+        label: "Microchip / Atmel-ICE",
+    },
+    HardwareSignature {
+        vid: 0x03eb,
+        pid: Some(0x2145),
+        target: TargetKind::Jtag,
+        label: "Microchip / Atmel SAM Debug",
+    },
+    HardwareSignature {
+        vid: 0x04d8,
+        pid: Some(0x9012),
+        target: TargetKind::Jtag,
+        label: "Microchip MPLAB PICkit 4",
+    },
+    HardwareSignature {
+        vid: 0x04d8,
+        pid: Some(0x9018),
+        target: TargetKind::Jtag,
+        label: "Microchip MPLAB Snap",
+    },
+    HardwareSignature {
+        vid: 0x04d8,
+        pid: Some(0x9036),
+        target: TargetKind::Jtag,
+        label: "Microchip MPLAB PICkit 5",
+    },
+    // --- FPGA Cables & Open-Source Debug Multi-Tools ---
     HardwareSignature {
         vid: 0x15ba,
         pid: None,
@@ -110,16 +280,47 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
         label: "AMD/Xilinx Platform Cable",
     },
     HardwareSignature {
+        vid: 0x09fb,
+        pid: Some(0x6001),
+        target: TargetKind::Jtag,
+        label: "Intel / Altera USB-Blaster",
+    },
+    HardwareSignature {
+        vid: 0x09fb,
+        pid: Some(0x6010),
+        target: TargetKind::Jtag,
+        label: "Intel / Altera USB-Blaster (Rev B)",
+    },
+    HardwareSignature {
+        vid: 0x09fb,
+        pid: Some(0x6810),
+        target: TargetKind::Jtag,
+        label: "Intel / Altera USB-Blaster II",
+    },
+    HardwareSignature {
         vid: 0x1d50,
         pid: Some(0x6018),
         target: TargetKind::Jtag,
         label: "Black Magic Probe",
     },
     HardwareSignature {
+        vid: 0x1209,
+        pid: Some(0x7331),
+        target: TargetKind::Jtag,
+        label: "Bus Pirate 5 / 6",
+    },
+    HardwareSignature {
+        vid: 0x20b7,
+        pid: Some(0x9db1),
+        target: TargetKind::Jtag,
+        label: "Glasgow Interface Explorer",
+    },
+    // --- FTDI MPSSE JTAG Probes (also covers Tigard) ---
+    HardwareSignature {
         vid: 0x0403,
         pid: Some(0x6010),
         target: TargetKind::Jtag,
-        label: "FTDI FT2232H Dual MPSSE",
+        label: "FTDI FT2232H Dual MPSSE / Tigard",
     },
     HardwareSignature {
         vid: 0x0403,
@@ -133,6 +334,7 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
         target: TargetKind::Jtag,
         label: "FTDI FT232H Single MPSSE",
     },
+    // --- USB-to-UART Bridges (Renesas SCIF / Debug Consoles) ---
     HardwareSignature {
         vid: 0x10c4,
         pid: Some(0xea60),
@@ -144,6 +346,12 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
         pid: Some(0xea70),
         target: TargetKind::Renesas,
         label: "CP2105 Dual UART Bridge",
+    },
+    HardwareSignature {
+        vid: 0x10c4,
+        pid: Some(0xea71),
+        target: TargetKind::Renesas,
+        label: "CP2108 Quad UART Bridge",
     },
     HardwareSignature {
         vid: 0x0403,
@@ -162,6 +370,24 @@ pub const HARDWARE_SIGNATURES: &[HardwareSignature] = &[
         pid: Some(0x7523),
         target: TargetKind::Renesas,
         label: "WCH CH340/CH341 UART Bridge",
+    },
+    HardwareSignature {
+        vid: 0x1a86,
+        pid: Some(0x55d3),
+        target: TargetKind::Renesas,
+        label: "WCH CH343 High-Speed UART",
+    },
+    HardwareSignature {
+        vid: 0x1a86,
+        pid: Some(0x55d4),
+        target: TargetKind::Renesas,
+        label: "WCH CH9102 UART Bridge",
+    },
+    HardwareSignature {
+        vid: 0x067b,
+        pid: Some(0x2303),
+        target: TargetKind::Renesas,
+        label: "Prolific PL2303 UART Bridge",
     },
 ];
 
@@ -182,10 +408,15 @@ pub fn classify_usb_with_rules(
     let lower_mfg = manufacturer.to_ascii_lowercase();
     let lower_prod = product.to_ascii_lowercase();
 
-    if lower_prod.contains("cheetah") || lower_mfg.contains("total phase") {
+    if lower_prod.contains("cheetah")
+        || lower_prod.contains("aardvark")
+        || lower_prod.contains("promira")
+        || lower_prod.contains("beagle")
+        || lower_mfg.contains("total phase")
+    {
         return (
             Some(TargetKind::Cheetah),
-            non_empty(product, "Total Phase Cheetah SPI").to_string(),
+            non_empty(product, "Total Phase Adapter").to_string(),
         );
     }
     if lower_prod.contains("renesas")
@@ -193,6 +424,7 @@ pub fn classify_usb_with_rules(
         || lower_prod.contains("r-car")
         || lower_prod.contains("ek-ra")
         || lower_prod.contains("rz/")
+        || lower_prod.contains("ez-cube")
     {
         return (
             Some(TargetKind::Renesas),
@@ -201,8 +433,16 @@ pub fn classify_usb_with_rules(
     }
     if lower_prod.contains("jtag")
         || lower_prod.contains("cmsis-dap")
+        || lower_prod.contains("daplink")
+        || lower_prod.contains("mcu-link")
         || lower_prod.contains("j-link")
         || lower_prod.contains("st-link")
+        || lower_prod.contains("xds110")
+        || lower_prod.contains("usb-blaster")
+        || lower_prod.contains("wch-link")
+        || lower_prod.contains("bus pirate")
+        || lower_prod.contains("glasgow")
+        || lower_prod.contains("tigard")
     {
         return (
             Some(TargetKind::Jtag),
@@ -494,6 +734,59 @@ mod tests {
         let (target, label) = classify_usb_with_rules(0x0403, 0x6010, "FTDI", "Dual", &rules);
         assert_eq!(target, Some(TargetKind::Renesas));
         assert_eq!(label, "Custom Renesas Dual FTDI");
+    }
+
+    #[test]
+    fn classifies_broad_hardware_ecosystem() {
+        // Total Phase PID distinction: 1679:2002 Cheetah vs 1679:2001 Beagle
+        assert!(classify_usb(0x1679, 0x2002, "", "").1.contains("Cheetah"));
+        assert!(classify_usb(0x1679, 0x2001, "", "").1.contains("Beagle"));
+        assert_eq!(
+            classify_usb(0x1679, 0x2004, "", "").0,
+            Some(TargetKind::Cheetah)
+        );
+        // Renesas EZ-CUBE / E2 alt PID
+        assert_eq!(
+            classify_usb(0x045b, 0x82a0, "", "").0,
+            Some(TargetKind::Renesas)
+        );
+        assert_eq!(
+            classify_usb(0x045b, 0x0254, "", "").0,
+            Some(TargetKind::Renesas)
+        );
+        // Major debug probes
+        for (vid, pid) in [
+            (0x0483, 0x3754), // ST-LINK/V3MINIE
+            (0x1fc9, 0x0143), // NXP MCU-Link
+            (0x0451, 0xbef3), // TI XDS110
+            (0x1cbe, 0x00fd), // TI ICDI
+            (0x303a, 0x1001), // Espressif USB-JTAG
+            (0x1a86, 0x8010), // WCH-LinkE RISC-V
+            (0x03eb, 0x2111), // Atmel EDBG
+            (0x04d8, 0x9036), // PICkit 5
+            (0x09fb, 0x6810), // Altera USB-Blaster II
+            (0x1209, 0x7331), // Bus Pirate 5/6
+            (0x20b7, 0x9db1), // Glasgow
+        ] {
+            assert_eq!(
+                classify_usb(vid, pid, "", "").0,
+                Some(TargetKind::Jtag),
+                "expected Jtag for {vid:04x}:{pid:04x}"
+            );
+        }
+        // Extra UART bridges
+        for (vid, pid) in [
+            (0x067b, 0x2303), // PL2303
+            (0x10c4, 0xea71), // CP2108
+            (0x1a86, 0x55d3), // CH343
+            (0x1a86, 0x55d4), // CH9102
+        ] {
+            assert_eq!(
+                classify_usb(vid, pid, "", "").0,
+                Some(TargetKind::Renesas),
+                "expected Renesas/UART for {vid:04x}:{pid:04x}"
+            );
+        }
     }
 
     #[test]

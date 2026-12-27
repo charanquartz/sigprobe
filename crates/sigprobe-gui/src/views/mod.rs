@@ -155,6 +155,44 @@ pub fn clear_listbox(list: &gtk4::ListBox) {
     }
 }
 
+/// Splits an adapter string like `"SEGGER J-Link PLUS (1366:0101)"` into a human-readable
+/// sans-serif product name (`"SEGGER J-Link PLUS"`) and an optional hex `VID:PID` tag (`"1366:0101"`).
+pub fn split_adapter_vid_pid(raw: &str) -> (&str, Option<&str>) {
+    let trimmed = raw.trim();
+    if let Some(open_idx) = trimmed.rfind(" (")
+        && trimmed.ends_with(')')
+    {
+        let inside = &trimmed[open_idx + 2..trimmed.len() - 1];
+        if inside.contains(':')
+            && inside
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '*')
+        {
+            return (trimmed[..open_idx].trim(), Some(inside));
+        }
+    }
+    (trimmed, None)
+}
+
+/// Updates a paired `(sans-serif name label, monospace VID:PID pill)` from an adapter string.
+pub fn set_adapter_labels(name_lbl: &gtk4::Label, vid_lbl: &gtk4::Label, raw: &str) {
+    let (name, vid_pid) = split_adapter_vid_pid(raw);
+    if name_lbl.text() != name {
+        name_lbl.set_label(name);
+    }
+    match vid_pid {
+        Some(vp) => {
+            if vid_lbl.text() != vp {
+                vid_lbl.set_label(vp);
+            }
+            vid_lbl.set_visible(true);
+        }
+        None => {
+            vid_lbl.set_visible(false);
+        }
+    }
+}
+
 /// Creates a crisp uppercase section header label with optional right-side accessory widget.
 pub fn make_section_header(title: &str, suffix: Option<&impl IsA<gtk4::Widget>>) -> gtk4::Box {
     let hdr = gtk4::Box::builder()

@@ -78,8 +78,20 @@ pub fn decode_idcode(idcode: u32, index: usize, ir_length: u8) -> JtagTapDevice 
 pub fn openocd_interface_for(dev: &UsbDeviceInfo) -> Option<&'static str> {
     match (dev.vid, dev.pid) {
         (0x1366, _) => Some("interface/jlink.cfg"),
-        (0x0d28, 0x0204) | (0x2e8a, 0x000c) => Some("interface/cmsis-dap.cfg"),
-        (0x0483, 0x3748 | 0x374b | 0x374e | 0x374f) => Some("interface/stlink.cfg"),
+        (0x0d28, 0x0204)
+        | (0x2e8a, 0x000c)
+        | (0x1fc9, 0x0143 | 0x0090)
+        | (0x03eb, 0x2111 | 0x2141)
+        | (0x1a86, 0x8012) => Some("interface/cmsis-dap.cfg"),
+        (
+            0x0483,
+            0x3744 | 0x3748 | 0x374b | 0x374d | 0x374e | 0x374f | 0x3752 | 0x3753 | 0x3754 | 0x3757,
+        ) => Some("interface/stlink.cfg"),
+        (0x0451, 0xbef3) => Some("interface/xds110.cfg"),
+        (0x1cbe, 0x00fd) => Some("interface/ti-icdi.cfg"),
+        (0x303a, 0x1001) => Some("interface/esp_usb_jtag.cfg"),
+        (0x09fb, 0x6001 | 0x6010) => Some("interface/altera-usb-blaster.cfg"),
+        (0x09fb, 0x6810) => Some("interface/usb-blaster-ii.cfg"),
         (0x0403, 0x6010) => Some("interface/ftdi/olimex-arm-usb-ocd-h.cfg"),
         (0x0403, 0x6011) => Some("interface/ftdi/ft232h-module-swd.cfg"),
         (0x0403, 0x6014) => Some("interface/ftdi/um232h.cfg"),
