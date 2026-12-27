@@ -236,6 +236,10 @@ impl BenchMonitor {
         self.logs.clear();
     }
 
+    pub fn logs(&self) -> &[LogEntry] {
+        &self.logs
+    }
+
     pub fn push_log(
         &mut self,
         level: CheckSeverity,

@@ -26,7 +26,7 @@ fn palette_for_theme() -> ChartPalette {
         ChartPalette {
             bg: (0.988, 0.992, 0.996),
             border: (0.816, 0.851, 0.902, 1.0),
-            grid: (0.067, 0.094, 0.153, 0.08),
+            grid: (0.067, 0.094, 0.153, 0.13),
             fg: (0.067, 0.094, 0.153, 0.95),
             muted: (0.380, 0.435, 0.510, 0.88),
         }
@@ -165,7 +165,7 @@ fn draw_signal_scope(
     }
     cr.set_dash(&[], 0.0);
 
-    // Kicker Title left
+    // Kicker Title left (compact on narrow widths to prevent overlap with right-aligned HUD)
     cr.select_font_face(
         "monospace",
         cairo::FontSlant::Normal,
@@ -174,7 +174,8 @@ fn draw_signal_scope(
     cr.set_font_size(10.0);
     cr.set_source_rgba(pal.muted.0, pal.muted.1, pal.muted.2, 0.92);
     cr.move_to(pad_l, 20.0);
-    let _ = cr.show_text(title);
+    let shown_title = if w < 540.0 { "SIGNAL SCOPE" } else { title };
+    let _ = cr.show_text(shown_title);
 
     // Live readout + min/avg/max summary right-aligned
     let latest_sig = signal.last().copied().unwrap_or(0);
@@ -183,7 +184,16 @@ fn draw_signal_scope(
         let min_s = *signal.iter().min().unwrap_or(&0);
         let max_s = *signal.iter().max().unwrap_or(&0);
         let avg_s = signal.iter().map(|&v| f64::from(v)).sum::<f64>() / signal.len() as f64;
-        if latest_mv > 0 {
+        if w < 540.0 {
+            if latest_mv > 0 {
+                format!(
+                    "NOW {latest_sig}% · {min_s}–{max_s}% │ {:.2}V",
+                    f64::from(latest_mv) / 1000.0
+                )
+            } else {
+                format!("NOW {latest_sig}% · {min_s}–{max_s}%")
+            }
+        } else if latest_mv > 0 {
             format!(
                 "NOW {latest_sig}% · MIN {min_s}% · AVG {avg_s:.0}% · MAX {max_s}%  │  {:.2}V",
                 f64::from(latest_mv) / 1000.0
@@ -197,7 +207,7 @@ fn draw_signal_scope(
 
     cr.set_font_size(10.0);
     if let Ok(ext) = cr.text_extents(&readout) {
-        let rx = (w - 14.0 - ext.width()).max(pad_l + 150.0);
+        let rx = (w - 14.0 - ext.width()).max(pad_l + 96.0);
         cr.set_source_rgb(accent.0, accent.1, accent.2);
         cr.move_to(rx, 20.0);
         let _ = cr.show_text(&readout);
@@ -217,38 +227,52 @@ fn draw_signal_scope(
     }
 
     let n = signal.len();
-    let x_for = |idx: usize| -> f64 {
-        if n <= 1 {
-            pad_l + plot_w
-        } else {
-            pad_l + (idx as f64 / (n - 1) as f64) * plot_w
-        }
-    };
     let y_for_sig = |val: u8| -> f64 { pad_t + plot_h * (1.0 - f64::from(val.min(100)) / 100.0) };
+    let sig_coords: Vec<(f64, f64)> = if n == 1 {
+        let y = y_for_sig(signal[0]);
+        vec![(pad_l, y), (pad_l + plot_w, y)]
+    } else {
+        signal
+            .iter()
+            .enumerate()
+            .map(|(i, &val)| (pad_l + (i as f64 / (n - 1) as f64) * plot_w, y_for_sig(val)))
+            .collect()
+    };
 
     // Subtle soft glow gradient under primary trace (kept light & refined, never heavy)
     let grad = cairo::LinearGradient::new(0.0, pad_t, 0.0, pad_t + plot_h);
     grad.add_color_stop_rgba(0.0, accent.0, accent.1, accent.2, 0.14);
     grad.add_color_stop_rgba(0.6, accent.0, accent.1, accent.2, 0.04);
     grad.add_color_stop_rgba(1.0, accent.0, accent.1, accent.2, 0.0);
-    cr.move_to(x_for(0), pad_t + plot_h);
-    for (i, &val) in signal.iter().enumerate() {
-        cr.line_to(x_for(i), y_for_sig(val));
+    cr.move_to(sig_coords[0].0, pad_t + plot_h);
+    for &(x, y) in &sig_coords {
+        cr.line_to(x, y);
     }
-    cr.line_to(x_for(n - 1), pad_t + plot_h);
+    cr.line_to(sig_coords[sig_coords.len() - 1].0, pad_t + plot_h);
     cr.close_path();
     let _ = cr.set_source(&grad);
     let _ = cr.fill();
 
     // Secondary rail voltage trace (0..5500 mV)
     if has_voltage && voltage_mv.len() == n {
+        let y_for_mv = |mv: u32| -> f64 {
+            let frac = (f64::from(mv) / 5500.0).clamp(0.0, 1.0);
+            pad_t + plot_h * (1.0 - frac)
+        };
+        let volt_coords: Vec<(f64, f64)> = if n == 1 {
+            let y = y_for_mv(voltage_mv[0]);
+            vec![(pad_l, y), (pad_l + plot_w, y)]
+        } else {
+            voltage_mv
+                .iter()
+                .enumerate()
+                .map(|(i, &mv)| (pad_l + (i as f64 / (n - 1) as f64) * plot_w, y_for_mv(mv)))
+                .collect()
+        };
         cr.set_source_rgba(0.890, 0.702, 0.255, 0.85);
         cr.set_line_width(1.4);
         cr.set_dash(&[4.0, 3.0], 0.0);
-        for (i, &mv) in voltage_mv.iter().enumerate() {
-            let frac = (f64::from(mv) / 5500.0).clamp(0.0, 1.0);
-            let x = x_for(i);
-            let y = pad_t + plot_h * (1.0 - frac);
+        for (i, &(x, y)) in volt_coords.iter().enumerate() {
             if i == 0 {
                 cr.move_to(x, y);
             } else {
@@ -265,9 +289,7 @@ fn draw_signal_scope(
     for (lw, alpha) in [(4.5, 0.16), (1.9, 1.0)] {
         cr.set_source_rgba(accent.0, accent.1, accent.2, alpha);
         cr.set_line_width(lw);
-        for (i, &val) in signal.iter().enumerate() {
-            let x = x_for(i);
-            let y = y_for_sig(val);
+        for (i, &(x, y)) in sig_coords.iter().enumerate() {
             if i == 0 {
                 cr.move_to(x, y);
             } else {
@@ -278,8 +300,7 @@ fn draw_signal_scope(
     }
 
     // Glowing live endpoint marker
-    let lx = x_for(n - 1);
-    let ly = y_for_sig(latest_sig);
+    let &(lx, ly) = sig_coords.last().unwrap_or(&(pad_l + plot_w, pad_t));
     cr.set_source_rgba(accent.0, accent.1, accent.2, 0.28);
     cr.arc(lx, ly, 6.5, 0.0, std::f64::consts::TAU);
     let _ = cr.fill();
@@ -355,7 +376,7 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
     let pal = palette_for_theme();
     let pad_l = 18.0;
     let pad_r = 16.0;
-    let pad_t = 36.0;
+    let pad_t = 46.0;
     let pad_b = 34.0;
     let plot_w = (w - pad_l - pad_r).max(10.0);
     let plot_h = (h - pad_t - pad_b).max(10.0);
@@ -485,7 +506,7 @@ fn draw_clock_sweep(cr: &cairo::Context, w: f64, h: f64, title: &str, points: &[
         cr.set_font_size(9.5);
         cr.set_source_rgba(col.0, col.1, col.2, 0.96);
         if let Ok(ext) = cr.text_extents(&pct_lbl) {
-            cr.move_to(cx - ext.width() * 0.5, (by - 5.0).max(pad_t + 10.0));
+            cr.move_to(cx - ext.width() * 0.5, (by - 6.0).max(35.0));
             let _ = cr.show_text(&pct_lbl);
         }
     }

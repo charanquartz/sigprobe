@@ -42,6 +42,7 @@ pub struct TargetDetailPage {
     sweep_chart: Option<ClockSweepChart>,
     pin_hdr_lbl: gtk4::Label,
     pin_matrix: PinMatrix,
+    console_view: gtk4::TextView,
     console_buffer: gtk4::TextBuffer,
     extra_sub_lbl: gtk4::Label,
     extra_list: gtk4::ListBox,
@@ -98,6 +99,8 @@ impl TargetDetailPage {
         let inner_stack = gtk4::Stack::builder()
             .transition_type(gtk4::StackTransitionType::Crossfade)
             .transition_duration(90)
+            .hhomogeneous(false)
+            .vhomogeneous(false)
             .build();
 
         // === Row 1: Clean Flush Page Header (No bloated outer card!) ===
@@ -119,11 +122,16 @@ impl TargetDetailPage {
             .spacing(1)
             .hexpand(true)
             .build();
-        let title_lbl = gtk4::Label::builder().label(title).xalign(0.0).build();
+        let title_lbl = gtk4::Label::builder()
+            .label(title)
+            .xalign(0.0)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
+            .build();
         title_lbl.add_css_class("title-2");
         let adapter_lbl = gtk4::Label::builder()
             .label("None attached")
             .xalign(0.0)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         adapter_lbl.add_css_class("caption");
         adapter_lbl.add_css_class("monospace");
@@ -212,7 +220,6 @@ impl TargetDetailPage {
 
         hdr_row.append(&swatch);
         hdr_row.append(&title_col);
-        hdr_row.append(&slot_linked_box);
         hdr_row.append(&alias_btn);
         hdr_row.append(&state_badge);
         hdr_row.append(&tab_switcher);
@@ -231,13 +238,16 @@ impl TargetDetailPage {
         let kpi_ber_lat = metrics[3].clone();
         let kpi_flaps = metrics[4].clone();
 
-        // === Row 3: Compact Hardware Parameter Toolbar ===
+        // === Row 3: Compact Hardware Parameter Toolbar + Multi-Board Slot Selector ===
         let param_bar = build_param_controls_row(
             kind,
             Rc::clone(&config_state),
             Rc::clone(&on_config_changed),
         );
         param_bar.add_css_class("param-bar");
+        let param_spacer = gtk4::Box::builder().hexpand(true).build();
+        param_bar.append(&param_spacer);
+        param_bar.append(&slot_linked_box);
 
         // =====================================================================
         // TAB 1: Telemetry, Protocol Inspector & Diagnostic Checks
@@ -295,7 +305,12 @@ impl TargetDetailPage {
             .orientation(gtk4::Orientation::Vertical)
             .spacing(8)
             .build();
-        let extra_sub_lbl = gtk4::Label::builder().label("").xalign(1.0).build();
+        let extra_sub_lbl = gtk4::Label::builder()
+            .label("")
+            .xalign(1.0)
+            .margin_start(12)
+            .ellipsize(gtk4::pango::EllipsizeMode::End)
+            .build();
         extra_sub_lbl.add_css_class("caption");
         extra_sub_lbl.add_css_class("monospace");
         extra_sub_lbl.add_css_class("dim-label");
@@ -345,7 +360,7 @@ impl TargetDetailPage {
         // =====================================================================
         // TAB 3: Interactive Hardware Terminal Console
         // =====================================================================
-        let (workbench_widget, console_buffer) =
+        let (workbench_widget, console_view, console_buffer) =
             build_interactive_workbench(kind, cmd_tx, Rc::clone(&selected_slot));
 
         inner_stack.add_titled(&tab_telemetry, Some("telemetry"), "Telemetry");
@@ -388,6 +403,7 @@ impl TargetDetailPage {
             sweep_chart,
             pin_hdr_lbl,
             pin_matrix,
+            console_view,
             console_buffer,
             extra_sub_lbl,
             extra_list,
@@ -428,11 +444,27 @@ impl TargetDetailPage {
     }
 
     pub fn append_tool_output(&self, heading: &str, output: &str, ok: bool) {
-        let prefix = if ok { "OK" } else { "ERR" };
         let ts = chrono::Utc::now().format("%H:%M:%S");
-        let block = format!("[{ts} | {prefix}] {heading}\n{output}\n\n");
         let mut end = self.console_buffer.end_iter();
-        self.console_buffer.insert(&mut end, &block);
+        self.console_buffer
+            .insert_with_tags_by_name(&mut end, &format!("[{ts}] "), &["ts"]);
+        self.console_buffer.insert_with_tags_by_name(
+            &mut end,
+            if ok { "OK " } else { "ERR " },
+            &[if ok { "ok" } else { "err" }],
+        );
+        self.console_buffer.insert_with_tags_by_name(
+            &mut end,
+            &format!("{heading}\n"),
+            &["heading"],
+        );
+        self.console_buffer
+            .insert(&mut end, &format!("{output}\n\n"));
+
+        let mark = self.console_buffer.create_mark(None, &end, false);
+        self.console_view
+            .scroll_to_mark(&mark, 0.0, false, 0.0, 1.0);
+        self.console_buffer.delete_mark(&mark);
     }
 
     pub fn update_devices(&self, devices: &[&TargetSnapshot]) {
@@ -1060,7 +1092,7 @@ fn build_interactive_workbench(
     kind: TargetKind,
     cmd_tx: Sender<WorkerCommand>,
     selected_slot: Rc<Cell<usize>>,
-) -> (gtk4::Box, gtk4::TextBuffer) {
+) -> (gtk4::Box, gtk4::TextView, gtk4::TextBuffer) {
     let frame = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
         .spacing(0)
@@ -1186,14 +1218,38 @@ fn build_interactive_workbench(
         .build();
     console_view.add_css_class("console-view");
     let console_buffer = console_view.buffer();
+    let tag_table = console_buffer.tag_table();
+    let tag_ts = gtk4::TextTag::builder()
+        .name("ts")
+        .foreground("#6e7b8e")
+        .build();
+    let tag_ok = gtk4::TextTag::builder()
+        .name("ok")
+        .foreground("#3fb950")
+        .weight(700)
+        .build();
+    let tag_err = gtk4::TextTag::builder()
+        .name("err")
+        .foreground("#ff7b72")
+        .weight(700)
+        .build();
+    let tag_hdr = gtk4::TextTag::builder()
+        .name("heading")
+        .foreground("#79c0ff")
+        .weight(600)
+        .build();
+    tag_table.add(&tag_ts);
+    tag_table.add(&tag_ok);
+    tag_table.add(&tag_err);
+    tag_table.add(&tag_hdr);
     console_buffer
-        .set_text("Console ready. Enter a command below or select a preset to execute.\n");
+        .set_text("Console ready. Enter a command below or select a preset to execute.\n\n");
 
     let buf_clear = console_buffer.clone();
     clear_btn.connect_clicked(move |_| buf_clear.set_text(""));
 
     let scroll = gtk4::ScrolledWindow::builder()
-        .min_content_height(380)
+        .min_content_height(320)
         .vexpand(true)
         .child(&console_view)
         .build();
@@ -1287,7 +1343,7 @@ fn build_interactive_workbench(
     frame.append(&scroll);
     frame.append(&prompt_wrap);
 
-    (frame, console_buffer)
+    (frame, console_view, console_buffer)
 }
 
 fn dim_caption(text: &str) -> gtk4::Label {
