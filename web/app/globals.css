@@ -1,0 +1,430 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* ── Dark (Obsidian — exact cqz/websites/portfolio palette) ──────────────── */
+:root {
+  color-scheme: dark;
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --dot: #ffffff;
+  --accent: #e5e5e5;
+  --accent-line: rgba(255, 255, 255, 0.38);
+  --accent-soft: rgba(255, 255, 255, 0.085);
+  --strong: #ffffff;
+  --link: #e6e6e6;
+  --body: #c9c9c9;
+  --muted: #949494;
+  --hairline: rgba(255, 255, 255, 0.11);
+  --hairline-strong: rgba(255, 255, 255, 0.25);
+  --surface: rgba(16, 16, 16, 0.78);
+  --surface-elevated: rgba(15, 15, 15, 0.96);
+  --surface-hover: rgba(255, 255, 255, 0.068);
+  --code-bg: #111113;
+  --inline-code-bg: rgba(255, 255, 255, 0.075);
+  --shadow-popover: 0 20px 48px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --glow-soft: rgba(255, 255, 255, 0.045);
+
+  --status-ok: #34d399;
+  --status-ok-bg: rgba(52, 211, 153, 0.09);
+  --status-ok-border: rgba(52, 211, 153, 0.28);
+  --status-ok-glow: rgba(52, 211, 153, 0.48);
+  --status-warn: #fbbf24;
+  --status-warn-bg: rgba(251, 191, 36, 0.08);
+  --status-warn-border: rgba(251, 191, 36, 0.45);
+  --status-err: #f87171;
+  --status-err-bg: rgba(248, 113, 113, 0.1);
+  --status-err-border: rgba(248, 113, 113, 0.34);
+}
+
+/* ── Light (Warm Paper) ──────────────────────────────────────────────────── */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f2f1ee;
+  --foreground: #111111;
+  --dot: #000000;
+  --accent: #111111;
+  --accent-line: rgba(17, 17, 17, 0.34);
+  --accent-soft: rgba(17, 17, 17, 0.065);
+  --strong: #0a0a0a;
+  --link: #1c1c1c;
+  --body: #343432;
+  --muted: #585752;
+  --hairline: rgba(17, 17, 17, 0.12);
+  --hairline-strong: rgba(17, 17, 17, 0.28);
+  --surface: rgba(245, 244, 241, 0.88);
+  --surface-elevated: rgba(250, 249, 246, 0.98);
+  --surface-hover: rgba(17, 17, 17, 0.06);
+  --code-bg: #ebeae4;
+  --inline-code-bg: rgba(17, 17, 17, 0.065);
+  --shadow-popover: 0 18px 42px rgba(17, 17, 17, 0.12), 0 2px 8px rgba(17, 17, 17, 0.05);
+  --glow-soft: rgba(17, 17, 17, 0.04);
+
+  --status-ok: #15803d;
+  --status-ok-bg: rgba(21, 128, 61, 0.08);
+  --status-ok-border: rgba(21, 128, 61, 0.26);
+  --status-ok-glow: rgba(21, 128, 61, 0.2);
+  --status-warn: #92400e;
+  --status-warn-bg: rgba(180, 83, 9, 0.07);
+  --status-warn-border: rgba(180, 83, 9, 0.45);
+  --status-err: #b91c1c;
+  --status-err-bg: rgba(185, 28, 28, 0.08);
+  --status-err-border: rgba(185, 28, 28, 0.28);
+}
+
+/* ── Emerald Obsidian (Green) ────────────────────────────────────────────── */
+:root[data-theme="green"] {
+  color-scheme: dark;
+  --background: #090b0a;
+  --foreground: #edf7f2;
+  --dot: #34d399;
+  --accent: #34d399;
+  --accent-line: #34d399;
+  --accent-soft: rgba(52, 211, 153, 0.12);
+  --strong: #f0fdf7;
+  --link: #d1fae5;
+  --body: #b0cfc1;
+  --muted: #7aa392;
+  --hairline: rgba(52, 211, 153, 0.19);
+  --hairline-strong: rgba(52, 211, 153, 0.42);
+  --surface: rgba(9, 16, 13, 0.84);
+  --surface-elevated: rgba(9, 17, 14, 0.96);
+  --surface-hover: rgba(52, 211, 153, 0.095);
+  --code-bg: #0c1511;
+  --inline-code-bg: rgba(52, 211, 153, 0.1);
+  --shadow-popover: 0 20px 48px rgba(0, 0, 0, 0.74), 0 0 28px rgba(52, 211, 153, 0.09);
+  --glow-soft: rgba(52, 211, 153, 0.07);
+
+  --status-ok: #34d399;
+  --status-ok-bg: rgba(52, 211, 153, 0.11);
+  --status-ok-border: rgba(52, 211, 153, 0.34);
+  --status-ok-glow: rgba(52, 211, 153, 0.55);
+  --status-warn: #eab308;
+  --status-warn-bg: rgba(234, 179, 8, 0.08);
+  --status-warn-border: rgba(234, 179, 8, 0.45);
+  --status-err: #f87171;
+  --status-err-bg: rgba(248, 113, 113, 0.09);
+  --status-err-border: rgba(248, 113, 113, 0.32);
+}
+
+html {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-feature-settings: "ss01", "cv01";
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-x: hidden;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--background);
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--hairline-strong);
+  border-radius: 9999px;
+}
+
+section[id],
+h2[id],
+h3[id],
+tr[id] {
+  scroll-margin-top: 5.5rem;
+}
+
+tr:target {
+  background-color: var(--surface-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+:not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  color: var(--strong);
+  background-color: var(--inline-code-bg);
+  border-radius: 4px;
+  padding: 0.12rem 0.35rem;
+  white-space: nowrap;
+}
+
+/* Signature portfolio underline sweep */
+.link-underline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.link-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0.85;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.link-underline:hover::after,
+.link-underline:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* Subtle shimmering sheen across primary pill CTA on hover */
+.btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-sheen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .btn-sheen::before,
+:root[data-theme="green"] .btn-sheen::before {
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(0, 0, 0, 0.16) 50%,
+    transparent 80%
+  );
+}
+
+.btn-sheen:hover::before {
+  transform: translateX(120%);
+}
+
+/* Subtle breathing radial aura behind the Braille chip */
+.chip-ambient-glow {
+  background: radial-gradient(circle at 73% 50%, var(--glow-soft) 0%, transparent 46%);
+  animation: ambientBreath 5.2s ease-in-out infinite;
+}
+
+/* ── Keyframes ───────────────────────────────────────────────────────────── */
+@keyframes ambientBreath {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes drawLine {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes panelSwap {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes statusRadar {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes faqReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes subtleFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes cursorBlink {
+  0%,
+  46% {
+    opacity: 0.9;
+  }
+  50%,
+  100% {
+    opacity: 0.2;
+  }
+}
+
+.animate-hero-rise {
+  animation: heroRise 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-draw-line {
+  transform-origin: left center;
+  animation: drawLine 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-panel-swap {
+  animation: panelSwap 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-popover-in {
+  animation: popoverIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-status-radar {
+  animation: statusRadar 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.animate-cursor-blink {
+  animation: cursorBlink 1.3s steps(1, end) infinite;
+}
+
+.animate-float-slow {
+  animation: subtleFloat 4.8s ease-in-out infinite;
+}
+
+details.faq-item > summary {
+  list-style: none;
+}
+
+details.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.faq-item[open] > .faq-body {
+  animation: faqReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth scroll-reveal container */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Quiet gentle marquee for hardware chips on narrow viewports stays clean & static on desktop */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-hero-rise,
+  .animate-draw-line,
+  .animate-panel-swap,
+  .animate-popover-in,
+  .animate-status-radar,
+  .animate-cursor-blink,
+  .animate-float-slow,
+  .chip-ambient-glow,
+  details.faq-item[open] > .faq-body {
+    animation: none !important;
+  }
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .link-underline::after,
+  .btn-sheen::before {
+    transition: none;
+  }
+}
