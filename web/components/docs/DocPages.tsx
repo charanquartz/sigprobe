@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import CodeBlock from "@/components/ui/CodeBlock";
 import {
   Callout,
@@ -255,9 +256,9 @@ sigprobe-cli --mode sim-fleet flash diff /tmp/renesas.mot /tmp/readback.bin`}
           rows={[
             [
               "Motorola S-Record",
-              <>
+              <Fragment key="srec">
                 <code>.mot</code>, <code>.srec</code>
-              </>,
+              </Fragment>,
               "Full S1/S2/S3 record decoding with load-address range extraction.",
             ],
             [
@@ -268,16 +269,16 @@ sigprobe-cli --mode sim-fleet flash diff /tmp/renesas.mot /tmp/readback.bin`}
             [
               "Raw Binary",
               <code key="bin">.bin</code>,
-              <>
+              <Fragment key="bin-note">
                 Programmed at a user-supplied base address (default <code>0x00000000</code>).
-              </>,
+              </Fragment>,
             ],
             [
               "ELF Executable",
               <code key="elf">.elf</code>,
-              <>
+              <Fragment key="elf-note">
                 Extracts loadable <code>PT_LOAD</code> segments directly into flash space.
-              </>,
+              </Fragment>,
             ],
             [
               "UF2 Container",
@@ -399,16 +400,16 @@ sigprobe-cli --mode live mcp-http \\
             [
               <code key="r3">sigprobe://config/current</code>,
               "Resource",
-              <>
+              <Fragment key="r3-desc">
                 Active <code>~/.config/sigprobe/config.json</code> settings.
-              </>,
+              </Fragment>,
             ],
             [
               <code key="r4">sigprobe://system/udev-rules</code>,
               "Resource",
-              <>
+              <Fragment key="r4-desc">
                 Complete <code>99-sigprobe.rules</code> template.
-              </>,
+              </Fragment>,
             ],
             [
               <code key="r5">sigprobe://system/probes</code>,
@@ -502,9 +503,9 @@ sigprobe-cli --mode sim-nominal uart-cmd "bdinfo" --slot 0`}
             [
               <code key="f-jtag">--jtag-transport</code>,
               <code key="d-jtag">jtag</code>,
-              <>
+              <Fragment key="v-jtag">
                 <code>jtag</code> or <code>swd</code>
-              </>,
+              </Fragment>,
             ],
             [
               <code key="f-khz">--jtag-khz</code>,
@@ -514,9 +515,9 @@ sigprobe-cli --mode sim-nominal uart-cmd "bdinfo" --slot 0`}
             [
               <code key="f-header">--jtag-header</code>,
               <code key="d-header">pin10</code>,
-              <>
+              <Fragment key="v-header">
                 <code>pin10</code> (10-pin Cortex) or <code>pin20</code> (20-pin ARM)
-              </>,
+              </Fragment>,
             ],
             [
               <code key="f-cheetah">--cheetah-max-khz</code>,
@@ -526,9 +527,9 @@ sigprobe-cli --mode sim-nominal uart-cmd "bdinfo" --slot 0`}
             [
               <code key="f-spi">--spi-mode</code>,
               <code key="d-spi">0</code>,
-              <>
+              <Fragment key="v-spi">
                 SPI clock mode (<code>0</code>–<code>3</code>)
-              </>,
+              </Fragment>,
             ],
             [
               <code key="f-fam">--renesas-family</code>,
